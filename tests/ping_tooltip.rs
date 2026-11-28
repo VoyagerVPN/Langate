@@ -345,6 +345,79 @@ fn address_shows_copy_on_hover_then_acknowledges_each_click_for_two_seconds() {
 }
 
 #[test]
+fn confirmed_ping_shows_a_spinner_until_the_virtual_address_can_be_copied() {
+    use slint::platform::PointerEventButton;
+    let surface = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    platform::set_platform(Box::new(TestDesktop {
+        surface: surface.clone(),
+        time_ms: Rc::new(Cell::new(100)),
+    })).unwrap();
+    let ui = RoomWindow::new().unwrap();
+    ui.set_joined(true);
+    ui.set_room_name("Minecraft508".into());
+    ui.set_own_ip_pending(true);
+    let set_own_ping = |bars| {
+        ui.set_members(slint::ModelRc::new(slint::VecModel::from(vec![Member {
+            nick: "You".into(), own: true, ip: "192.0.2.11".into(),
+            ping: PingReading { bars, ms: 38 }, ..Default::default()
+        }])));
+    };
+    let copies = Rc::new(Cell::new(0));
+    let copied = copies.clone();
+    ui.on_copy(move |address| {
+        assert_eq!(address, "192.0.2.11");
+        copied.set(copied.get() + 1);
+        true
+    });
+    ui.show().unwrap();
+    surface.set_size(PhysicalSize::new(388, 540));
+    let render = || {
+        let mut pixels = vec![Rgb8Pixel::default(); 388 * 540];
+        surface.request_redraw();
+        assert!(surface.draw_if_needed(|r| { r.render(&mut pixels, 388); }));
+        pixels
+    };
+    let position = LogicalPosition::new(262., 141.);
+    let click = || {
+        let button = PointerEventButton::Left;
+        ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+        ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+        ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    set_own_ping(0);
+    let no_ping = render();
+    set_own_ping(3);
+    let pending = render();
+    let center = |pixels: &[Rgb8Pixel]| {
+        let mut columns = (238..292).filter(|&x| {
+            (131..152).any(|y| pixels[y * 388 + x] != no_ping[y * 388 + x])
+        });
+        let left = columns.next().expect("В ячейке IP должен появиться индикатор или текст");
+        (left + columns.last().unwrap_or(left)) as f32 / 2.
+    };
+    let spinner_center = center(&pending);
+    click();
+    assert_eq!(copies.get(), 0);
+    ui.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(10., 400.),
+    });
+    ui.set_own_ip_pending(false);
+    let ip_center = center(&render());
+    assert!((spinner_center - ip_center).abs() <= 2., "Центры спиннера и адреса: {spinner_center} и {ip_center}");
+    ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+    let ready = render();
+    click();
+    assert_eq!(copies.get(), 1);
+    if let Some(directory) = std::env::var_os("UPLINK_IP_CELL_QA_OUTPUT") {
+        for (name, pixels) in [("ip-pending.png", pending), ("ip-ready.png", ready)] {
+            let bytes = pixels.into_iter().flat_map(|p| [p.r, p.g, p.b]).collect::<Vec<_>>();
+            image::save_buffer(std::path::Path::new(&directory).join(name), &bytes,
+                388, 540, image::ColorType::Rgb8).unwrap();
+        }
+    }
+}
+
+#[test]
 fn copying_the_server_address_inside_network_actions_shows_a_receipt() {
     verify_address_copy(true);
 }
@@ -429,11 +502,24 @@ fn verify_address_copy(server: bool) {
             })
             .count()
     };
-    assert_eq!(icon_pixels(&render(), false), 0);
+    let before = render();
+    assert_eq!(icon_pixels(&before, false), 0);
     hover(at);
     assert!(icon_pixels(&render(), false) > 4);
     click();
-    assert!(icon_pixels(&render(), true) > 4);
+    let receipt = render();
+    assert!(icon_pixels(&receipt, true) > 4);
+    let text_right = (238..292).rev().find(|&x| {
+        (131..153).any(|y| before[y * 388 + x].r > 90)
+    }).unwrap();
+    let icon_left = (238..313).find(|&x| {
+        (131..153).any(|y| {
+            let pixel = receipt[y * 388 + x];
+            pixel.g > 140 && pixel.g > pixel.b.saturating_add(40)
+        })
+    }).unwrap();
+    assert!((1..=9).contains(&(icon_left as i32 - text_right as i32)),
+        "Правый край IP и начало иконки: {text_right} и {icon_left}");
     advance(1010);
     click();
     hover(LogicalPosition::new(10., 400.));

@@ -150,6 +150,7 @@ fn apply_rooms(ui: &RoomWindow, rooms: Vec<settings::Room>) {
     }
     let live = rooms.first().and_then(|room| room.live.as_ref());
     net.set_live(live.is_some());
+    ui.set_own_ip_pending(live.is_some_and(|member| member.own_ip.is_empty()));
     net.set_server_revision(live.and_then(|member| member.server_revision).map_or(0, i32::from));
     // Смена ника и обмен SSH-запросами появились вместе, до отправки номера версии.
     net.set_network_nickname_supported(live.is_some_and(|member| {

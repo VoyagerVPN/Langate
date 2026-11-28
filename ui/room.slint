@@ -8,7 +8,7 @@ export { VpsUi } from "vps-dialog.slint";
 import { JoinDialog } from "join-dialog.slint";
 import { NetworkDialog } from "network-dialog.slint";
 export { NetworkUi, Person } from "network.slint";
-import { Label, HintCard, ButtonFocus, Action, EditableTitle, CopyFeedback, DialogTrigger, DialogFrame, DialogButton, DialogActions, DialogError } from "controls.slint";
+import { Label, HintCard, ButtonFocus, Action, EditableTitle, CopyFeedback, ProgressRing, DialogTrigger, DialogFrame, DialogButton, DialogActions, DialogError } from "controls.slint";
 import { ButtonStyle } from "button-style.slint";
 import { TextField } from "text-field.slint";
 import { NetworkActions, RosterMenuAction } from "roster-menu.slint";
@@ -93,19 +93,19 @@ component CopyAddress inherits Rectangle {
     accessible-label: description;
     accessible-action-default => { root.perform-copy(); }
     in property <length> max-span: 10000px;
-    width: min(max-span, address.preferred-width + 30px);
+    width: min(max-span, address.preferred-width + 16px);
     height: 24px;
     border-radius: 5px;
     background: transparent;
     border-width: 1px; border-color: keys.show-focus ? #8c929a : transparent;
-    HorizontalLayout {
-        padding-left: 0px; padding-right: 0px; spacing: 4px;
-        address := Label { text: root.ip; font-size: 11px; color: touch.has-hover ? #eff0f2 : #c7cad0; horizontal-alignment: left; }
-        Rectangle { width: 12px;
-            Image { width: 12px; height: 12px; visible: receipt.active || touch.has-hover || keys.show-focus;
-                source: receipt.active ? (receipt.success ? @image-url("../assets/icon/check.svg") : @image-url("../assets/icon/copy-error.svg")) : @image-url("../assets/icon/copy.svg");
-            }
-        }
+    address := Label {
+        x: 0px; width: root.width - 16px; height: root.height;
+        text: root.ip; font-size: 11px; color: touch.has-hover ? #eff0f2 : #c7cad0; horizontal-alignment: left;
+    }
+    Image {
+        x: address.width + 4px; y: (root.height - self.height) / 2;
+        width: 12px; height: 12px; visible: receipt.active || touch.has-hover || keys.show-focus;
+        source: receipt.active ? (receipt.success ? @image-url("../assets/icon/check.svg") : @image-url("../assets/icon/copy-error.svg")) : @image-url("../assets/icon/copy.svg");
     }
     keys := ButtonFocus { key-pressed(event) => { if event.text == Key.Return || event.text == " " { root.perform-copy(); return accept; } return reject; } }
     touch := TouchArea {
@@ -249,6 +249,7 @@ export component RoomWindow inherits Window {
     in property <string> room-name;
     in property <string> room-server;
     in property <string> room-availability;
+    in property <bool> own-ip-pending;
     function network-status(host: string, availability: string) -> string {
         return VpsUi.updating-host != "" && VpsUi.same-host(host, VpsUi.updating-host)
             && availability != "deleted" && availability != "denied" ? "updating" : availability;
@@ -572,8 +573,22 @@ export component RoomWindow inherits Window {
                                     description: member.own ? @tr("Your ping to the server") : @tr("Ping to {}", member.nick);
                                 }
                             }
-                            Rectangle { width: 108px;
-                                CopyAddress { x: 0px; ip: member.ip; owner: member.nick; copy => { return root.copy(member.ip); } }
+                            ip-cell := Rectangle { width: 108px;
+                                property <bool> address-ready: member.ip != "" && (!member.own || !root.own-ip-pending);
+                                if ip-cell.address-ready: CopyAddress {
+                                    x: 0px; max-span: ip-cell.width; ip: member.ip; owner: member.nick;
+                                    copy => { return root.copy(member.ip); }
+                                }
+                                if !ip-cell.address-ready && member.ping.bars > 0: Rectangle {
+                                    x: 0px; y: 0px; width: ip-cell.width; height: ip-cell.height;
+                                    address-measure := Label { text: member.ip; font-size: 11px; visible: false; }
+                                    ProgressRing {
+                                        x: ((member.ip == "" ? ip-cell.width : min(ip-cell.width - 16px, address-measure.preferred-width)) - self.width) / 2;
+                                        y: (ip-cell.height - self.height) / 2;
+                                        ink: #a7abb2;
+                                        accessible-role: image; accessible-label: @tr("Waiting for virtual IP");
+                                    }
+                                }
                             }
                             member-actions := Rectangle {
                                 width: 23px;
