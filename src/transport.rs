@@ -596,9 +596,10 @@ impl Membership {
             ms,
         );
         if net.is_err() {
-            self.server_ms = None;
             for member in &mut self.rows {
-                member.ping_ms = None;
+                if member.node != self.node {
+                    member.ping_ms = None;
+                }
                 member.present = false;
             }
         }

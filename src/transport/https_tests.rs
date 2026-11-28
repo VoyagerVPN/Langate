@@ -89,6 +89,30 @@ pub(crate) fn ssh_test_status(client: &Membership) -> Vec<SshRequest> {
     serde_json::from_value(snapshot["ssh_requests"].clone()).unwrap()
 }
 
+#[test]
+fn own_row_shows_server_ping_on_first_refresh_before_the_adapter_is_ready() {
+    let (_server, [mut owner, _]) = ssh_test_server();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("prefs.json");
+    let url = owner.key();
+    let started = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    owner.credential_expires_at = started + 3600;
+    fs::write(
+        &path,
+        json!({"rooms":[&url],"live":{&url:owner},"adapter_started_at":started}).to_string(),
+    )
+    .unwrap();
+
+    assert!(crate::settings::refresh_transport(&path).unwrap());
+    let room = crate::settings::rooms(&path).unwrap().remove(0);
+    assert!(room.own_ip.is_empty());
+    assert_eq!(crate::settings::options(&path).unwrap().health, "starting");
+    let server_ping = room.server_ms.expect("first successful HTTPS ping");
+    let participants = room.participants("Alice");
+    assert_eq!(participants.iter().find(|row| row.own).unwrap().ping_ms, Some(server_ping));
+    assert!(participants.iter().any(|row| !row.own && row.ping_ms.is_none()));
+}
+
 pub(super) fn configure_tls(client: &mut curl::easy::Easy) -> Result<(), curl::Error> {
     TEST_CA.with_borrow(|ca| {
         if let Some(ca) = ca {

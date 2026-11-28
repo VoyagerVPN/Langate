@@ -238,28 +238,36 @@ fn refresh_transport_with(
             "ok"
         }
         .into();
-        if !enabled || !adapter_available {
+        if !enabled {
             live.own_ip.clear();
             live.server_ms = None;
+        }
+        if live.own_ip.is_empty() {
             for row in &mut live.rows {
-                row.ping_ms = None;
+                row.ping_ms = if row.node == live.node { live.server_ms } else { None };
                 row.present = false;
             }
         }
         let mut next = serde_json::to_value(live)?;
         peer_poll::retain_readings(&mut next, &before);
         if next != before {
+            let mut first_ping_saved = false;
             update(path, |prefs| {
                 if prefs["live"][&key]["session"] == before["session"]
                     && saved_urls(prefs)?.contains(&key.as_str())
                     && prefs["power"].as_bool().unwrap_or(true) == enabled
                 {
+                    first_ping_saved = prefs["live"][&key]["server_ms"].is_null()
+                        && next["server_ms"].is_number();
                     peer_poll::retain_readings(&mut next, &prefs["live"][&key]);
                     prefs["live"][&key] = next;
                     changed = true;
                 }
                 Ok(())
             })?;
+            if first_ping_saved {
+                let _ = crate::changed::notify();
+            }
         }
     }
     Ok(changed)
