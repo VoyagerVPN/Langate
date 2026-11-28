@@ -33,6 +33,15 @@ pub fn tray_window() -> windows_sys::Win32::Foundation::HWND {
     unsafe { FindWindowW(class(), ptr::null()) }
 }
 
+pub fn tray_pid() -> Option<u32> {
+    let tray = tray_window();
+    let mut pid = 0;
+    if !tray.is_null() {
+        unsafe { GetWindowThreadProcessId(tray, &mut pid); }
+    }
+    (pid != 0).then_some(pid)
+}
+
 pub fn allow_tray_focus() {
     let tray = tray_window();
     if !tray.is_null() {

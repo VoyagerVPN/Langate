@@ -75,14 +75,22 @@ fn members(
         .into_iter()
         .map(|p| {
             let peer = live.and_then(|live| live.rows.iter().find(|row| row.ip == p.ip));
-            let ssh_state = live.zip(peer).filter(|(live, peer)| peer.node != live.node).and_then(|(live, peer)| {
-                let mut requests = live.ssh_requests.iter().filter(|r| r.state == "pending");
-                if requests.clone().any(|r| r.requester == peer.node && r.recipient == live.node) {
-                    Some("incoming")
-                } else if requests.any(|r| r.requester == live.node && r.recipient == peer.node) {
-                    Some("outgoing")
-                } else { None }
-            });
+            let (ssh_incoming, ssh_outgoing, ssh_inbound_access, ssh_outbound_access) = live
+                .zip(peer)
+                .filter(|(live, peer)| peer.node != live.node)
+                .map(|(live, peer)| {
+                    let incoming = live.ssh_requests.iter()
+                        .find(|r| r.requester == peer.node && r.recipient == live.node);
+                    let outgoing = live.ssh_requests.iter()
+                        .find(|r| r.requester == live.node && r.recipient == peer.node);
+                    (
+                        incoming.is_some_and(|r| r.state == "pending"),
+                        outgoing.is_some_and(|r| r.state == "pending"),
+                        incoming.is_some_and(|r| r.state == "granted"),
+                        outgoing.is_some_and(|r| r.state == "granted"),
+                    )
+                })
+                .unwrap_or_default();
             Member {
                 nick: p.nick.into(),
                 ip: p.ip.into(),
@@ -91,7 +99,10 @@ fn members(
                 admin: policy.admins.iter().any(|ip| ip == p.ip),
                 own: p.own,
                 ping: ping_reading(p.ping_ms),
-                ssh_state: ssh_state.unwrap_or_default().into(),
+                ssh_incoming,
+                ssh_outgoing,
+                ssh_inbound_access,
+                ssh_outbound_access,
             }
         })
         .collect::<Vec<_>>();

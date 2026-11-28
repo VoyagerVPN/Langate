@@ -6,7 +6,7 @@ mod membership_sessions;
 mod network;
 mod password;
 mod peer_poll;
-mod ssh_keys;
+pub(crate) mod ssh_keys;
 pub use peer_poll::run_peer_polls;
 pub use network::network_password;
 pub use network::{
@@ -220,6 +220,9 @@ fn refresh_transport_with(
         let result = if enabled { live.refresh(&joined_nick, path) } else { Ok(()) };
         if enabled && live.availability == crate::transport::Availability::Available {
             ssh_requests::clear_closed_keys(path, &live);
+            if let Err(error) = ssh_requests::retry_revocations(path, &mut live) {
+                diagnostics::failure(path, "revoke_ssh_access", format_args!(""), &error);
+            }
         }
         if live.availability.membership_gone() { crate::tunnel_profile::remove(&live.id)?; }
         let adapter_available = !live.own_ip.is_empty();

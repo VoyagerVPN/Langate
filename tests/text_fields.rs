@@ -450,6 +450,83 @@ fn a_supported_server_can_receive_ssh_requests_from_the_member_menu() {
 }
 
 #[test]
+fn an_incoming_ssh_request_does_not_block_a_request_in_the_other_direction() {
+    let (ui, surface) = open();
+    ui.set_joined(true);
+    let network = ui.global::<NetworkUi>();
+    network.set_live(true);
+    network.set_ssh_request_supported(true);
+    ui.set_members(slint::ModelRc::new(slint::VecModel::from(vec![Member {
+        nick: "Mira".into(),
+        ip: "192.0.2.10".into(),
+        ssh_incoming: true,
+        ..Default::default()
+    }])));
+    let requests = Rc::new(RefCell::new(Vec::new()));
+    let received = requests.clone();
+    ui.on_ssh_member(move |action, ip| received.borrow_mut().push((action, ip)));
+
+    click(&ui, 99., 140.);
+    click(&ui, 355., 148.);
+    capture_settings_qa(&surface, "crossed-ssh-menu.png");
+    click(&ui, 350., 179.);
+    assert_eq!(
+        requests.borrow().as_slice(),
+        [("review".into(), "192.0.2.10".into()), ("request".into(), "192.0.2.10".into())]
+    );
+}
+
+#[test]
+fn opening_notifications_preserves_the_bell_dot_while_an_ssh_request_is_pending() {
+    let (ui, surface) = open();
+    ui.set_joined(true);
+    let notices = ui.global::<NoticesUi>();
+    notices.set_requests(slint::ModelRc::new(slint::VecModel::from(vec![SshNotice {
+        id: "room#request".into(),
+        caption: "Mira".into(),
+        ..Default::default()
+    }])));
+    notices.set_unread(true);
+    let weak = ui.as_weak();
+    notices.on_read(move || weak.upgrade().unwrap().global::<NoticesUi>().set_unread(false));
+    let dot = || {
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 388 * 540];
+        surface.request_redraw();
+        surface.draw_if_needed(|r| { r.render(&mut pixels, 388); });
+        (16..31).any(|y| (254..273).any(|x| {
+            let p = pixels[y * 388 + x];
+            (p.r, p.g, p.b) == (191, 236, 112)
+        }))
+    };
+    assert!(dot());
+    click(&ui, 252., 28.);
+    click(&ui, 15., 415.);
+    assert!(dot(), "The SSH request still needs a decision");
+    notices.set_requests(slint::ModelRc::default());
+    assert!(!dot());
+}
+
+#[test]
+fn approving_ssh_passes_the_permissions_and_expiration_chosen_in_the_dialog() {
+    let (ui, surface) = open();
+    slint::select_bundled_translation("ru").unwrap();
+    ui.set_joined(true);
+    let ssh = ui.global::<SshUi>();
+    ssh.set_requester("Mira".into());
+    ssh.set_network_name("Проверка SSH".into());
+    ssh.set_active_id("network#incoming".into());
+    let approved = Rc::new(RefCell::new(Vec::new()));
+    let received = approved.clone();
+    ssh.on_approve(move |admin, seconds| received.borrow_mut().push((admin, seconds)));
+    click(&ui, 320., 275.);
+    click(&ui, 287., 333.);
+    click(&ui, 282., 205.);
+    capture_settings_qa(&surface, "ssh-approval.png");
+    click(&ui, 298., 376.);
+    assert_eq!(approved.borrow().as_slice(), [(false, 900)]);
+}
+
+#[test]
 fn transferring_from_more_requires_confirmation_and_targets_the_selected_member() {
     let (ui, surface) = open();
     let net = ui.global::<NetworkUi>();

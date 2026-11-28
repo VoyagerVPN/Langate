@@ -182,6 +182,13 @@ unsafe extern "system" fn service_main(argc: u32, argv: *mut *mut u16) {
 }
 
 fn main() {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if let [flag, port, nonce, spec] = args.as_slice()
+        && flag == "--ssh-host"
+    {
+        let result = uplink::ssh_host::serve(port, nonce, spec);
+        std::process::exit(i32::from(result.is_err()));
+    }
     let mut name: Vec<u16> = uplink::service_control::NAME
         .encode_utf16()
         .chain(Some(0))

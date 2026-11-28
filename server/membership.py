@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import ipaddress
+import json
 import re
 import secrets
 import sqlite3
@@ -39,6 +40,79 @@ def ssh_public_key(value):
     return value
 
 
+def ssh_grant(value):
+    if not isinstance(value, dict):
+        raise ApiError(400, "Invalid SSH grant")
+    login, port, seconds = value.get("login"), value.get("port"), value.get("seconds")
+    certificate = value.get("certificate")
+    if (not isinstance(login, str) or not re.fullmatch(r"[\w.\-]{1,64}", login)
+            or type(port) is not int or not 1024 <= port <= 65535
+            or type(seconds) is not int or seconds not in (0, 900, 3600, 10800, 86400)
+            or not isinstance(certificate, str)
+            or not re.fullmatch(r"ssh-ed25519-cert-v01@openssh\.com [A-Za-z0-9+/]{4,1200}={0,2}", certificate)):
+        raise ApiError(400, "Invalid SSH grant")
+    return {"login": login, "port": port, "seconds": seconds, "certificate": certificate,
+            "host_key": ssh_public_key(value.get("host_key"))}
+
+
+def prepare_ssh(db):
+    new_states = "('pending','rejected','cancelled','granted','revoked','expired')"
+    old_requests = db.execute("SELECT sql FROM sqlite_master WHERE name='ssh_requests'").fetchone()
+    if old_requests and "'granted'" not in old_requests["sql"]:
+        db.execute("ALTER TABLE ssh_requests RENAME TO ssh_requests_previous")
+    db.execute(f"""CREATE TABLE IF NOT EXISTS ssh_requests (
+        id TEXT PRIMARY KEY,
+        requester TEXT NOT NULL REFERENCES members(session) ON DELETE CASCADE,
+        recipient TEXT NOT NULL REFERENCES members(session) ON DELETE CASCADE,
+        state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN {new_states}),
+        requested_at INTEGER NOT NULL DEFAULT 0,
+        public_key TEXT,
+        grant TEXT,
+        expires_at INTEGER,
+        UNIQUE(requester, recipient))""")
+    if old_requests and "'granted'" not in old_requests["sql"]:
+        columns = {column["name"] for column in db.execute("PRAGMA table_info(ssh_requests_previous)")}
+        requested_at = "requested_at" if "requested_at" in columns else "0"
+        public_key = "public_key" if "public_key" in columns else "NULL"
+        db.execute(f"""INSERT INTO ssh_requests(id,requester,recipient,state,requested_at,public_key)
+                       SELECT id,requester,recipient,state,{requested_at},{public_key} FROM ssh_requests_previous""")
+        db.execute("DROP TABLE ssh_requests_previous")
+    db.execute("CREATE INDEX IF NOT EXISTS ssh_request_recipient ON ssh_requests(recipient)")
+    old_history = db.execute("SELECT sql FROM sqlite_master WHERE name='ssh_history'").fetchone()
+    if old_history and "'granted'" not in old_history["sql"]:
+        db.execute("ALTER TABLE ssh_history RENAME TO ssh_history_previous")
+    db.execute(f"""CREATE TABLE IF NOT EXISTS ssh_history (
+        id TEXT NOT NULL,
+        requester TEXT NOT NULL REFERENCES members(session) ON DELETE CASCADE,
+        recipient TEXT NOT NULL REFERENCES members(session) ON DELETE CASCADE,
+        state TEXT NOT NULL CHECK(state IN {new_states}),
+        occurred_at INTEGER NOT NULL,
+        PRIMARY KEY(id, state))""")
+    if old_history and "'granted'" not in old_history["sql"]:
+        db.execute("""INSERT INTO ssh_history(id,requester,recipient,state,occurred_at)
+                      SELECT id,requester,recipient,state,occurred_at FROM ssh_history_previous ORDER BY rowid""")
+        db.execute("DROP TABLE ssh_history_previous")
+    db.execute("CREATE INDEX IF NOT EXISTS ssh_history_requester ON ssh_history(requester, occurred_at)")
+    db.execute("CREATE INDEX IF NOT EXISTS ssh_history_recipient ON ssh_history(recipient, occurred_at)")
+
+
+def expire_ssh(db, now):
+    expired = db.execute("""UPDATE ssh_requests SET state='expired', grant=NULL
+        WHERE state='granted' AND expires_at<=? RETURNING id,requester,recipient,expires_at""", (now,)).fetchall()
+    db.executemany("""INSERT INTO ssh_history(id,requester,recipient,state,occurred_at)
+                      VALUES(?,?,?,'expired',?)""",
+                   [(r["id"], r["requester"], r["recipient"], r["expires_at"]) for r in expired])
+
+
+def ssh_summary(row):
+    result = {k: row[k] for k in ("id", "requester", "recipient", "state", "occurred_at")}
+    if row["public_key"] is not None:
+        result["public_key"] = row["public_key"]
+    if row["grant"] is not None:
+        result["grant"] = {**json.loads(row["grant"]), "expires_at": row["expires_at"]}
+    return result
+
+
 def name_key(name):
     return unicodedata.normalize("NFC", name.strip().casefold())
 
@@ -70,28 +144,7 @@ class Networks:
             db.execute("""CREATE TABLE IF NOT EXISTS aliases (
                 session TEXT PRIMARY KEY REFERENCES members(session) ON DELETE CASCADE, nick TEXT NOT NULL)""")
             db.execute("CREATE TABLE IF NOT EXISTS departed (session TEXT PRIMARY KEY)")
-            db.execute("""CREATE TABLE IF NOT EXISTS ssh_requests (
-                id TEXT PRIMARY KEY,
-                requester TEXT NOT NULL REFERENCES members(session) ON DELETE CASCADE,
-                recipient TEXT NOT NULL REFERENCES members(session) ON DELETE CASCADE,
-                state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','rejected','cancelled')),
-                requested_at INTEGER NOT NULL DEFAULT 0,
-                public_key TEXT,
-                UNIQUE(requester, recipient))""")
-            ssh_columns = {column["name"] for column in db.execute("PRAGMA table_info(ssh_requests)")}
-            if "requested_at" not in ssh_columns:
-                db.execute("ALTER TABLE ssh_requests ADD COLUMN requested_at INTEGER NOT NULL DEFAULT 0")
-            if "public_key" not in ssh_columns:
-                db.execute("ALTER TABLE ssh_requests ADD COLUMN public_key TEXT")
-            db.execute("CREATE INDEX IF NOT EXISTS ssh_request_recipient ON ssh_requests(recipient)")
-            db.execute("""CREATE TABLE IF NOT EXISTS ssh_history (
-                id TEXT PRIMARY KEY,
-                requester TEXT NOT NULL REFERENCES members(session) ON DELETE CASCADE,
-                recipient TEXT NOT NULL REFERENCES members(session) ON DELETE CASCADE,
-                state TEXT NOT NULL CHECK(state IN ('rejected','cancelled')),
-                occurred_at INTEGER NOT NULL)""")
-            db.execute("CREATE INDEX IF NOT EXISTS ssh_history_requester ON ssh_history(requester, occurred_at)")
-            db.execute("CREATE INDEX IF NOT EXISTS ssh_history_recipient ON ssh_history(recipient, occurred_at)")
+            prepare_ssh(db)
             yield db
 
     def create_group(self, group, data):
@@ -232,14 +285,17 @@ class Networks:
                                 (sender["network"], recipient)).fetchone()
             if not target:
                 raise ApiError(404, "Unknown participant")
+            expire_ssh(db, int(self.now()))
             pair = (key, target["session"])
             db.execute("""INSERT INTO ssh_requests(id, requester, recipient, requested_at, public_key) VALUES(?,?,?,?,?)
                           ON CONFLICT(requester, recipient) DO UPDATE SET id=excluded.id, state='pending',
-                          requested_at=excluded.requested_at, public_key=excluded.public_key
-                          WHERE ssh_requests.state!='pending'
+                          requested_at=excluded.requested_at, public_key=excluded.public_key, grant=NULL, expires_at=NULL
+                          WHERE ssh_requests.state NOT IN ('pending','granted')
                              OR (ssh_requests.public_key IS NULL AND excluded.public_key IS NOT NULL)""",
                        (secrets.token_hex(16), *pair, int(self.now()), public_key))
-            request = db.execute("SELECT id, requested_at, public_key FROM ssh_requests WHERE requester=? AND recipient=?", pair).fetchone()
+            request = db.execute("SELECT id, state, requested_at, public_key FROM ssh_requests WHERE requester=? AND recipient=?", pair).fetchone()
+            if request["state"] == "granted":
+                raise ApiError(409, "SSH access is already granted")
             if request["public_key"] != public_key:
                 raise ApiError(409, "SSH request already has a key")
             reply = {"id": request["id"], "requester": sender["node"], "recipient": recipient,
@@ -248,32 +304,48 @@ class Networks:
                 reply["public_key"] = public_key
             return reply
 
-    def respond_ssh(self, session, request_id, decision):
+    def respond_ssh(self, session, request_id, decision, grant=None):
         key = digest(session)
+        transitions = {
+            "cancel": ("requester_key", "pending", "cancelled"),
+            "reject": ("recipient_key", "pending", "rejected"),
+            "approve": ("recipient_key", "pending", "granted"),
+            "revoke": (None, "granted", "revoked"),
+        }
         if (not isinstance(request_id, str) or not re.fullmatch("[a-f0-9]{32}", request_id)
-                or decision not in ("cancel", "reject")):
+                or not isinstance(decision, str) or decision not in transitions):
             raise ApiError(400, "Invalid SSH request response")
-        party, next_state = ("requester_key", "cancelled") if decision == "cancel" else ("recipient_key", "rejected")
+        party, previous, next_state = transitions[decision]
         with self.transaction() as db:
+            now = int(self.now())
+            expire_ssh(db, now)
             request = db.execute("""
-                SELECT r.state, r.requested_at, r.public_key, r.requester AS requester_key, r.recipient AS recipient_key,
+                SELECT r.id, r.state, r.requested_at AS occurred_at, r.public_key, r.grant, r.expires_at,
+                       r.requester AS requester_key, r.recipient AS recipient_key,
                        sender.node AS requester, target.node AS recipient
                 FROM ssh_requests r JOIN members sender ON sender.session=r.requester
                 JOIN members target ON target.session=r.recipient
                 WHERE r.id=? AND sender.removing=0 AND target.removing=0""", (request_id,)).fetchone()
-            if not request or request[party] != key:
+            if not request or key not in ((request[party],) if party else (request["requester_key"], request["recipient_key"])):
                 raise ApiError(404, "Unknown SSH request")
-            if request["state"] not in ("pending", next_state):
+            if request["state"] not in (previous, next_state):
                 raise ApiError(409, "SSH request already closed")
-            db.execute("UPDATE ssh_requests SET state=? WHERE id=?", (next_state, request_id))
+            approval = None
+            if decision == "approve":
+                if request["public_key"] is None:
+                    raise ApiError(400, "Invalid SSH grant")
+                approval = json.dumps(ssh_grant(grant))
+            if request["state"] == next_state:
+                if approval != request["grant"]:
+                    raise ApiError(409, "SSH access is already granted")
+                return ssh_summary(request)
+            expires = now + grant["seconds"] if approval is not None and grant["seconds"] else None
+            db.execute("UPDATE ssh_requests SET state=?, grant=?, expires_at=? WHERE id=?",
+                       (next_state, approval, expires, request_id))
             db.execute("""INSERT OR IGNORE INTO ssh_history(id,requester,recipient,state,occurred_at)
                           VALUES(?,?,?,?,?)""",
-                       (request_id, request["requester_key"], request["recipient_key"], next_state, int(self.now())))
-            reply = {"id": request_id, "requester": request["requester"],
-                     "recipient": request["recipient"], "state": next_state, "occurred_at": request["requested_at"]}
-            if request["public_key"] is not None:
-                reply["public_key"] = request["public_key"]
-            return reply
+                       (request_id, request["requester_key"], request["recipient_key"], next_state, now))
+            return ssh_summary({**dict(request), "state": next_state, "grant": approval, "expires_at": expires})
 
     def sync(self, session, nick, avatar_revision=None, network=None, *, include_ssh=False):
         key, nick = digest(session), nickname(nick)
@@ -296,9 +368,11 @@ class Networks:
                 methods["password_revision"] = hashlib.sha256(row["salt"]).hexdigest()
             result = {"id": row["id"], "name": row["name"], "members": members, "methods": methods}
             if include_ssh:
+                expire_ssh(db, int(now))
                 result["ssh_key_requests"] = True
-                result["ssh_requests"] = [{k: value for k, value in dict(request).items() if value is not None} for request in db.execute("""
-                    SELECT r.id, sender.node AS requester, target.node AS recipient, r.state, r.requested_at AS occurred_at, r.public_key
+                result["ssh_requests"] = [ssh_summary(request) for request in db.execute("""
+                    SELECT r.id, sender.node AS requester, target.node AS recipient, r.state,
+                           r.requested_at AS occurred_at, r.public_key, r.grant, r.expires_at
                     FROM ssh_requests r JOIN members sender ON sender.session=r.requester
                     JOIN members target ON target.session=r.recipient
                     WHERE (r.requester=? OR r.recipient=?) AND sender.removing=0 AND target.removing=0

@@ -34,7 +34,6 @@ component NoticeTab inherits Action {
 
 export component NotificationBell inherits Rectangle {
     private property <bool> history-open;
-    private property <string> seen-update;
     property <bool> shows-update: UpdateUi.readable;
     callback update-server(string, string, int);
     width: 30px;
@@ -43,12 +42,12 @@ export component NotificationBell inherits Rectangle {
         caption: @tr("Notifications"); glyph: @image-url("../assets/icon/bell.svg"); glyph-size: 18px;
         invoked => {
             root.history-open = false;
-            if root.shows-update { root.seen-update = UpdateUi.target; }
             popup.show();
             NoticesUi.read();
             NoticesUi.server-unread = false;
         }
-        if NoticesUi.unread || NoticesUi.server-unread || (root.shows-update && UpdateUi.target != root.seen-update): Rectangle {
+        if NoticesUi.unread || NoticesUi.server-unread || root.shows-update
+            || NoticesUi.requests.length > 0 || NoticesUi.server-updates.length > 0: Rectangle {
             x: 21px; y: 3px; width: 7px; height: 7px; border-radius: 4px;
             background: #bfec70; border-width: 1px; border-color: #151618;
         }
@@ -99,9 +98,16 @@ export component NotificationBell inherits Rectangle {
                                 height: 30px; spacing: 7px;
                                 Rectangle { width: 18px;
                                     Image { width: 15px; height: 15px; source: @image-url("../assets/icon/terminal.svg");
-                                        colorize: event.outcome == "active" ? #bfec70 : event.outcome == "expired" ? #efbc72 : #e99087; }
+                                        colorize: event.outcome == "granted" ? #bfec70 : event.outcome == "expired" ? #efbc72 : #e99087; }
                                 }
-                                Label { text: event.outcome == "rejected" ? @tr("SSH request declined · {}", event.caption) : @tr("SSH request cancelled · {}", event.caption); font-size: 12px; }
+                                Label {
+                                    text: event.outcome == "granted" ? @tr("SSH access granted · {}", event.caption)
+                                        : event.outcome == "revoked" ? @tr("SSH access revoked · {}", event.caption)
+                                        : event.outcome == "expired" ? @tr("SSH access expired · {}", event.caption)
+                                        : event.outcome == "rejected" ? @tr("SSH request declined · {}", event.caption)
+                                        : @tr("SSH request cancelled · {}", event.caption);
+                                    font-size: 12px;
+                                }
                                 Rectangle { width: 20px;
                                     Image { width: 15px; height: 15px; source: @image-url("../assets/icon/calendar.svg"); }
                                     Tooltip { HintCard { message: event.local-time; } }

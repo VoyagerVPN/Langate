@@ -85,7 +85,7 @@ def route(method, path, data):
     if path == "/v1/ssh/request":
         return 200, api.request_ssh(data.get("session"), data.get("recipient"), data.get("public_key"))
     if path == "/v1/ssh/respond":
-        return 200, api.respond_ssh(data.get("session"), data.get("id"), data.get("decision"))
+        return 200, api.respond_ssh(data.get("session"), data.get("id"), data.get("decision"), data.get("grant"))
     if path == "/v1/sync":
         session, network = data.get("session"), data.get("network")
         snapshot = api.sync(session, data.get("nick"), data.get("avatar_revision"), network,
@@ -124,6 +124,7 @@ _REASONS = {msg: msg.lower().replace(" ", "_") for msg in (
     "Client access only", "Unknown private network", "Invalid participant", "Unknown participant",
     "Invalid SSH request response", "Unknown SSH request", "SSH request already closed",
     "Invalid SSH public key", "SSH request already has a key", "The server is updating",
+    "Invalid SSH grant", "SSH access is already granted",
     "Network management permission required", "Owner permission required",
 )}
 

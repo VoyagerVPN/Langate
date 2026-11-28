@@ -23,7 +23,7 @@ import "../assets/fonts/Inter-SemiBold.ttf";
 export struct SavedRoom { availability: string, name: string, initials: string, url: string, server: string, avatar:image, has-avatar:bool }
 export struct LanguageChoice { code: string, name: string }
 export struct PingReading { bars: int, ms: int }
-export struct Member { nick: string, ip: string, node: string, creator: bool, admin: bool, own: bool, ping: PingReading, ssh-state: string }
+export struct Member { nick: string, ip: string, node: string, creator: bool, admin: bool, own: bool, ping: PingReading, ssh-incoming: bool, ssh-outgoing: bool, ssh-inbound-access: bool, ssh-outbound-access: bool }
 
 component PingIndicator inherits Rectangle {
     in property <PingReading> reading;
@@ -531,10 +531,13 @@ export component RoomWindow inherits Window {
                         height: 30px;
                         HorizontalLayout {
                             spacing: 0px;
-                            Rectangle {
+                            participant-cell := Rectangle {
                                 horizontal-stretch: 1;
+                                property <bool> ssh-granted: member.ssh-inbound-access || member.ssh-outbound-access;
+                                property <bool> ssh-visible: self.ssh-granted || member.ssh-incoming || member.ssh-outgoing;
+                                property <string> ssh-status: self.ssh-granted ? @tr("SSH access granted") : member.ssh-incoming && member.ssh-outgoing ? @tr("Incoming and outgoing SSH requests") : member.ssh-incoming ? @tr("Incoming SSH request") : @tr("SSH request sent. Waiting for a response.");
                                 participant := Label {
-                                    x: 0px; width: min(self.preferred-width, max(0px,parent.width - (member.creator || member.admin ? 19px : 4px) - (member.ssh-state != "" ? 19px : 0px)));
+                                    x: 0px; width: min(self.preferred-width, max(0px,parent.width - (member.creator || member.admin ? 19px : 4px) - (parent.ssh-visible ? 19px : 0px)));
                                     height: parent.height; text: member.nick;
                                     font-weight: member.own ? 600 : 400; color: member.own ? #ffffff : #eff0f2;
                                 }
@@ -545,13 +548,22 @@ export component RoomWindow inherits Window {
                                     accessible-role: image; accessible-label: @tr("Administrator");
                                     Tooltip { HintCard { message: @tr("Administrator"); } }
                                 }
-                                if member.ssh-state != "": Image {
+                                if member.ssh-incoming: Action {
+                                    x: participant.width + (member.creator || member.admin ? 20px : 2px);
+                                    width: 19px; height: 24px; icon-only: true; glyph-size: 15px;
+                                    caption: @tr("Review SSH request");
+                                    glyph: @image-url("../assets/icon/terminal.svg");
+                                    glyph-color: participant-cell.ssh-granted ? #bfec70 : transparent;
+                                    invoked => { root.ssh-member("review", member.ip); }
+                                }
+                                if participant-cell.ssh-visible && !member.ssh-incoming: Image {
                                     x: participant.width + (member.creator || member.admin ? 22px : 4px);
                                     width: 15px; height: 15px;
                                     source: sent.active && SshUi.receipt-network == root.invite-url && SshUi.receipt-ip == member.ip ? @image-url("../assets/icon/check.svg") : @image-url("../assets/icon/terminal.svg");
                                     accessible-role: image;
-                                    accessible-label: member.ssh-state == "incoming" ? @tr("Incoming SSH request") : @tr("SSH request sent. Waiting for a response.");
-                                    Tooltip { HintCard { message: member.ssh-state == "incoming" ? @tr("Incoming SSH request") : @tr("SSH request sent. Waiting for a response."); } }
+                                    accessible-label: participant-cell.ssh-status;
+                                    colorize: participant-cell.ssh-granted ? #bfec70 : transparent;
+                                    Tooltip { HintCard { message: participant-cell.ssh-status; } }
                                 }
                             }
                             Rectangle { width: 64px;
@@ -620,21 +632,40 @@ export component RoomWindow inherits Window {
     roster-actions := PopupWindow {
         close-policy: close-on-click-outside;
         x: root.roster-anchor-right - self.width;
-        y: root.roster-anchor.y > 400px ? root.roster-anchor.y - self.height - 2px : root.roster-anchor-bottom + 2px;
+        y: root.roster-anchor.y > 400px || root.roster-anchor-bottom + self.height + 2px > root.height
+            ? root.roster-anchor.y - self.height - 2px : root.roster-anchor-bottom + 2px;
         width: 220px; height: member-menu.preferred-height;
         Rectangle {
             background: #25272b; border-width: 1px; border-color: #43474b; border-radius: 6px;
             member-menu := VerticalLayout {
                 padding: 4px;
                 property <bool> can-rename: root.roster-target.own || (NetworkUi.manages && !root.roster-target.creator && (!root.roster-target.admin || NetworkUi.owner));
-                if !root.roster-target.own: RosterMenuAction {
+                if root.roster-target.ssh-inbound-access: RosterMenuAction {
                     width: parent.width - 8px;
-                    available: !NetworkUi.live || root.roster-target.ssh-state != "" || NetworkUi.ssh-request-supported;
-                    disabled-hint: @tr("This feature will be available after a server update.");
-                    caption: root.roster-target.ssh-state == "incoming" ? @tr("Review SSH request") : root.roster-target.ssh-state == "outgoing" ? @tr("Cancel SSH request") : @tr("Request SSH access");
+                    caption: @tr("Revoke SSH access to my PC");
                     glyph: @image-url("../assets/icon/terminal.svg");
                     invoked => {
-                        root.ssh-member(root.roster-target.ssh-state == "incoming" ? "review" : root.roster-target.ssh-state == "outgoing" ? "cancel" : "request", root.roster-target.ip);
+                        root.ssh-member("revoke-incoming", root.roster-target.ip);
+                        root.close-roster-actions();
+                    }
+                }
+                if root.roster-target.ssh-outbound-access: RosterMenuAction {
+                    width: parent.width - 8px;
+                    caption: @tr("Copy SSH command");
+                    glyph: @image-url("../assets/icon/terminal.svg");
+                    invoked => {
+                        root.ssh-member("copy", root.roster-target.ip);
+                        root.close-roster-actions();
+                    }
+                }
+                if !root.roster-target.own && !root.roster-target.ssh-outbound-access: RosterMenuAction {
+                    width: parent.width - 8px;
+                    available: !NetworkUi.live || root.roster-target.ssh-outgoing || NetworkUi.ssh-request-supported;
+                    disabled-hint: @tr("This feature will be available after a server update.");
+                    caption: root.roster-target.ssh-outgoing ? @tr("Cancel SSH request") : @tr("Request SSH access");
+                    glyph: @image-url("../assets/icon/terminal.svg");
+                    invoked => {
+                        root.ssh-member(root.roster-target.ssh-outgoing ? "cancel" : "request", root.roster-target.ip);
                         root.close-roster-actions();
                     }
                 }

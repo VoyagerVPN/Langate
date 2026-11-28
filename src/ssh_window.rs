@@ -39,7 +39,7 @@ pub(super) fn refresh(ui: &RoomWindow, rooms: &[settings::Room]) {
         for event in &live.ssh_history {
             let peer = if event.requester == live.node { &event.recipient } else { &event.requester };
             history.push((event.occurred_at, SshNotice {
-                id: key(room, event).into(),
+                id: format!("{}#{}", key(room, event), event.state).into(),
                 caption: name(room, peer).into(),
                 outcome: event.state.as_str().into(),
                 local_time: local_time(event.occurred_at, ui.get_language_code().as_str()),
@@ -127,13 +127,23 @@ pub(super) fn bind(ui: &RoomWindow, path: &Rc<PathBuf>) {
         let Some(room) = rooms.iter().find(|r| r.url == selected) else { return };
         let Some(live) = &room.live else { return };
         let Some(peer) = live.rows.iter().find(|row| row.ip == ip.as_str()) else { return };
-        let Some(request) = live.ssh_requests.iter().find(|r| r.state == "pending" && if action == "review" {
-            r.requester == peer.node && r.recipient == live.node
-        } else {
-            r.recipient == peer.node && r.requester == live.node
+        let (incoming, state) = match action.as_str() {
+            "review" => (true, "pending"),
+            "cancel" => (false, "pending"),
+            "copy" => (false, "granted"),
+            "revoke-incoming" => (true, "granted"),
+            "revoke-outgoing" => (false, "granted"),
+            _ => return,
+        };
+        let (sender, recipient) = if incoming { (&peer.node, &live.node) } else { (&live.node, &peer.node) };
+        let Some(request) = live.ssh_requests.iter().find(|r| {
+            r.state == state && &r.requester == sender && &r.recipient == recipient
         }) else { return };
-        if action == "review" { ui.global::<NoticesUi>().invoke_inspect(key(room, request).into()); }
-        else { run_action(&ui, &prefs, selected, action.to_string(), request.id.clone()); }
+        if action == "review" {
+            ui.global::<NoticesUi>().invoke_inspect(key(room, request).into());
+        } else {
+            run_action(&ui, &prefs, selected, action.to_string(), request.id.clone());
+        }
     });
     let weak = ui.as_weak();
     let prefs = path.clone();
@@ -145,14 +155,39 @@ pub(super) fn bind(ui: &RoomWindow, path: &Rc<PathBuf>) {
                 ssh.set_active_id("".into());
                 ui.invoke_prompt_ssh();
             }
-            "approve" => ssh.set_error(uplink::i18n::error_message(
-                ui.get_language_code().as_str(), "SSH access cannot be opened in this build."
-            ).into()),
             "reject" => if let Some((network, id)) = ssh.get_active_id().split_once('#') {
                 run_action(&ui, &prefs, network.to_owned(), "reject".to_owned(), id.to_owned());
             },
             _ => {}
         }
+    });
+    let weak = ui.as_weak();
+    let prefs = path.clone();
+    ui.global::<SshUi>().on_approve(move |administrator, seconds| {
+        let Some(ui) = weak.upgrade() else { return };
+        let ssh = ui.global::<SshUi>();
+        if ssh.get_working() { return; }
+        let selected = ssh.get_active_id().to_string();
+        let Some((network, id)) = selected.split_once('#') else { return };
+        let (network, id) = (network.to_owned(), id.to_owned());
+        ssh.set_working(true);
+        ssh.set_error("".into());
+        let weak = ui.as_weak();
+        let prefs = prefs.as_ref().clone();
+        std::thread::spawn(move || {
+            let result = ssh_requests::approve(&prefs, &network, &id, administrator, seconds as u32)
+                .and_then(|_| settings::rooms(&prefs));
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                let ssh = ui.global::<SshUi>();
+                ssh.set_working(false);
+                match result {
+                    Ok(rooms) => { let _ = changed::notify(); apply_rooms(&ui, rooms); }
+                    Err(error) => ssh.set_error(uplink::i18n::error_message(
+                        ui.get_language_code().as_str(), &error.to_string()
+                    ).into()),
+                }
+            });
+        });
     });
 }
 
@@ -165,10 +200,21 @@ fn run_action(ui: &RoomWindow, prefs: &Path, network: String, action: String, ta
     let weak = ui.as_weak();
     let prefs = prefs.to_owned();
     std::thread::spawn(move || {
+        if action == "copy" {
+            let result = ssh_requests::connect_command(&prefs, &network, &target)
+                .and_then(|command| clipboard_win::set_clipboard_string(&command)
+                    .map_err(|e| io::Error::other(e.to_string())));
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                ui.global::<SshUi>().set_working(false);
+                if let Err(e) = result { show_error(&ui, e); }
+            });
+            return;
+        }
         let command = match action.as_str() {
             "request" => ssh_requests::Action::Request(&target),
             "cancel" => ssh_requests::Action::Cancel(&target),
-            _ => ssh_requests::Action::Reject(&target),
+            "reject" => ssh_requests::Action::Reject(&target),
+            _ => ssh_requests::Action::Revoke(&target),
         };
         let outcome = ssh_requests::apply(&prefs, &network, command).and_then(|_| settings::rooms(&prefs));
         let _ = weak.upgrade_in_event_loop(move |ui| {

@@ -20,7 +20,8 @@ class ClientLoggingTest(unittest.TestCase):
             flag = Path(directory) / "updating"
             flag.touch()
             with patch.object(client_api, "MAINTENANCE", flag), patch.object(client_api, "networks") as state:
-                self.assertEqual(client_api.route("POST", "/v1/ping", {}), (200, {"server_revision": 3}))
+                self.assertEqual(client_api.route("POST", "/v1/ping", {}),
+                                 (200, {"server_revision": client_api.SERVER_REVISION}))
                 with self.assertRaises(ApiError) as fault:
                     client_api.route("POST", "/v1/redeem", {})
                 self.assertEqual(fault.exception.status, 503)

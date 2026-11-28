@@ -14,12 +14,14 @@ export global SshUi {
     in-out property <string> receipt-network;
     in-out property <int> receipt;
     callback decide(string);
+    callback approve(bool, int);
 }
 
 export component SshRequestDialog inherits DialogFrame {
     private property <bool> administrator: true;
     private property <int> choice: 0;
     private property <[string]> choices: [@tr("No expiration"), @tr("15 minutes"), @tr("1 hour"), @tr("3 hours"), @tr("24 hours")];
+    private property <[int]> seconds: [0, 900, 3600, 10800, 86400];
     card-width: 325px;
     title: @tr("SSH access request");
     dismiss => { if !SshUi.working { SshUi.decide("dismiss"); } }
@@ -90,6 +92,6 @@ export component SshRequestDialog inherits DialogFrame {
     if SshUi.error != "": DialogError { text: SshUi.error; }
     DialogActions {
         DialogButton { caption: @tr("Deny"); available: !SshUi.working; invoked => { SshUi.decide("reject"); } }
-        DialogButton { caption: @tr("Allow"); primary: true; available: !SshUi.working; invoked => { SshUi.decide("approve"); } }
+        DialogButton { caption: @tr("Allow"); primary: true; available: !SshUi.working; invoked => { SshUi.approve(root.administrator, root.seconds[root.choice]); } }
     }
 }

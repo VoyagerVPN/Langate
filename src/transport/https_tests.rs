@@ -13,6 +13,82 @@ thread_local! {
     static TEST_CA: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
 }
 
+pub(crate) struct SshTestServer {
+    child: std::process::Child,
+    _files: tempfile::TempDir,
+}
+
+impl Drop for SshTestServer {
+    fn drop(&mut self) {
+        TEST_CA.set(None);
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+pub(crate) fn ssh_test_server() -> (SshTestServer, [Membership; 2]) {
+    use std::{os::windows::process::CommandExt, process::{Command, Stdio}};
+    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+    let files = tempfile::tempdir().unwrap();
+    let ca_key = KeyPair::generate().unwrap();
+    let mut params = CertificateParams::default();
+    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    params.distinguished_name.push(rcgen::DnType::CommonName, "Uplink SSH test CA");
+    let ca = params.self_signed(&ca_key).unwrap();
+    let issuer = Issuer::from_params(&params, ca_key);
+    let key = KeyPair::generate().unwrap();
+    let leaf = CertificateParams::new(vec!["127.0.0.1".into()]).unwrap()
+        .signed_by(&key, &issuer).unwrap();
+    let root = files.path().join("ca.pem");
+    fs::write(&root, ca.pem()).unwrap();
+    fs::write(files.path().join("certificate.pem"), leaf.pem()).unwrap();
+    fs::write(files.path().join("key.pem"), key.serialize_pem()).unwrap();
+    TEST_CA.set(Some(root));
+    let script = r#"
+import json, secrets, ssl, sys
+from pathlib import Path
+import client_api
+from membership import Networks
+from test_membership import Keys
+
+root = Path(sys.argv[1])
+api = Networks(root / "members.sqlite", Keys())
+client_api.networks = lambda: api
+client_api.MAINTENANCE = root / "maintenance"
+network = secrets.token_hex(16)
+api.create_group(network, {"name": "SSH roundtrip"})
+members = []
+for nickname in ("Alice", "Bob"):
+    session = secrets.token_hex(32)
+    member = api.redeem(api.issue(network), session, nickname)
+    members.append(dict(name=nickname, id=network, session=session, node=member["node"]))
+with client_api.ClientServer(("127.0.0.1", 0), client_api.ClientRequest) as server:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(root / "certificate.pem", root / "key.pem")
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    for member in members:
+        member["host"] = "127.0.0.1:" + str(server.server_port)
+    print(json.dumps(members), flush=True)
+    server.serve_forever()
+"#;
+    let child = Command::new("python.exe").args(["-B", "-u", "-c", script])
+        .arg(files.path()).current_dir(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("server"))
+        .stdin(Stdio::null()).stdout(Stdio::piped()).creation_flags(CREATE_NO_WINDOW)
+        .spawn().unwrap();
+    let mut server = SshTestServer { child, _files: files };
+    let mut line = String::new();
+    BufReader::new(server.child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let clients = serde_json::from_str(&line).unwrap();
+    (server, clients)
+}
+
+pub(crate) fn ssh_test_status(client: &Membership) -> Vec<SshRequest> {
+    let snapshot = post(&client.host, "sync", json!({
+        "session": client.session, "nick": client.name, "ssh_requests": true,
+    })).unwrap();
+    serde_json::from_value(snapshot["ssh_requests"].clone()).unwrap()
+}
+
 pub(super) fn configure_tls(client: &mut curl::easy::Easy) -> Result<(), curl::Error> {
     TEST_CA.with_borrow(|ca| {
         if let Some(ca) = ca {

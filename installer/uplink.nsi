@@ -35,6 +35,23 @@ Var marker
 Var folder
 Var setupStage
 
+!macro openSshFiles action
+    !insertmacro ${action} "sshd.exe"
+    !insertmacro ${action} "sshd-auth.exe"
+    !insertmacro ${action} "sshd-session.exe"
+    !insertmacro ${action} "ssh-shellhost.exe"
+    !insertmacro ${action} "ssh.exe"
+    !insertmacro ${action} "ssh-keygen.exe"
+    !insertmacro ${action} "libcrypto.dll"
+    !insertmacro ${action} "moduli"
+    !insertmacro ${action} "LICENSE.txt"
+    !insertmacro ${action} "NOTICE.txt"
+!macroend
+
+!macro includeOpenSsh name
+    File "${OPENSSH}\${name}"
+!macroend
+
 ; Журнал Windows доступен и обычному клиенту, и системной части установщика.
 !macro setupEvent stage result details
     Push $7
@@ -302,6 +319,7 @@ Section
     !insertmacro regularDirectory "$packageRoot" failed
     !insertmacro regularDirectory "$packageRoot\packages" failed
     !insertmacro regularDirectory "$INSTDIR" failed
+    !insertmacro regularDirectory "$INSTDIR\openssh" failed
     StrLen $0 "$INSTDIR\uplink-network-service.exe"
     ${If} $0 >= 260
         !insertmacro setupEvent "$setupStage" "failed" "exit=2"
@@ -343,6 +361,8 @@ Section
     File "${ENGINE}\WinDivert-LICENSE.txt"
     File "manage-service.ps1"
     File "EasyTier-LICENSE.txt"
+    SetOutPath "$INSTDIR\openssh"
+    !insertmacro openSshFiles includeOpenSsh
     SetOutPath "$INSTDIR"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     IfErrors failed
@@ -486,6 +506,7 @@ Function un.package
     FileRead $0 $marker
     FileClose $0
     StrCmp $marker "${PRODUCT}|$entry" 0 skip
+    !insertmacro regularDirectory "$folder\openssh" skip
     ${If} $1 == "check"
         !macro unlocked filename
             ClearErrors
@@ -499,6 +520,10 @@ Function un.package
         !insertmacro unlocked uplinkctl.exe
         !insertmacro unlocked uplink-network-service.exe
         !insertmacro unlocked uplink-engine.exe
+        !macro checkOpenSsh name
+            !insertmacro unlocked "openssh\${name}"
+        !macroend
+        !insertmacro openSshFiles checkOpenSsh
         Return
     ${EndIf}
     !macro removeOwned file
@@ -520,6 +545,11 @@ Function un.package
     !insertmacro removeOwned "EasyTier-LICENSE.txt"
     !insertmacro removeOwned "Uninstall.exe"
     !insertmacro removeOwned "Inter-LICENSE.txt"
+    !macro removeOpenSsh name
+        !insertmacro removeOwned "openssh\${name}"
+    !macroend
+    !insertmacro openSshFiles removeOpenSsh
+    RMDir "$folder\openssh"
     !insertmacro removeOwned "package.id"
     RMDir "$folder"
 skip:

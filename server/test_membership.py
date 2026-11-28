@@ -17,6 +17,51 @@ class Keys:
         self.active.pop((network, node), None)
 
 class MembershipTest(unittest.TestCase):
+    def test_crossed_ssh_requests_are_approved_and_closed_independently(self):
+        import base64
+        from unittest.mock import patch
+        from client_api import route
+
+        def identity(byte):
+            wire = b"\0\0\0\x0bssh-ed25519\0\0\0\x20" + bytes([byte]) * 32
+            return "ssh-ed25519 " + base64.b64encode(wire).decode("ascii")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            now = 1000
+            api = Networks(Path(tmp) / "networks.db", Keys(), now=lambda: now)
+            group, alice, bob = "ab" * 16, "1" * 64, "2" * 64
+            api.create_group(group, {"name": "Test"})
+            source = api.redeem(api.issue(group), alice, "Alice")
+            target = api.redeem(api.issue(group), bob, "Bob")
+
+            with patch("client_api.networks", return_value=api):
+                def post(path, **data):
+                    return route("POST", "/v1/" + path, data)[1]
+
+                a = post("ssh/request", session=alice, recipient=target["node"], public_key=identity(1))
+                b = post("ssh/request", session=bob, recipient=source["node"], public_key=identity(2))
+                self.assertNotEqual(a["id"], b["id"])
+                grant = {"login": "bob", "port": 54321, "host_key": identity(3),
+                         "certificate": "ssh-ed25519-cert-v01@openssh.com AAAA", "seconds": 900}
+                with self.assertRaises(ApiError) as wrong_party:
+                    post("ssh/respond", session=alice, id=a["id"], decision="approve", grant=grant)
+                self.assertEqual(wrong_party.exception.status, 404)
+                approved = post("ssh/respond", session=bob, id=a["id"], decision="approve", grant=grant)
+                self.assertEqual(approved["state"], "granted")
+                self.assertEqual(approved["grant"]["expires_at"], 1900)
+                self.assertEqual(post("ssh/respond", session=bob, id=a["id"],
+                                      decision="approve", grant=grant), approved)
+                post("ssh/respond", session=bob, id=b["id"], decision="cancel")
+                snapshot = post("sync", session=alice, nick="Alice", ssh_requests=True)
+                self.assertEqual({r["id"]: r["state"] for r in snapshot["ssh_requests"]},
+                                 {a["id"]: "granted", b["id"]: "cancelled"})
+                now = 1900
+                snapshot = post("sync", session=alice, nick="Alice", ssh_requests=True)
+                self.assertEqual({r["id"]: r["state"] for r in snapshot["ssh_requests"]},
+                                 {a["id"]: "expired", b["id"]: "cancelled"})
+                self.assertEqual([r["state"] for r in snapshot["ssh_history"] if r["id"] == a["id"]],
+                                 ["expired", "granted"])
+
     def test_ssh_request_binds_one_public_key_and_keeps_it_private_to_the_parties(self):
         import base64
         from unittest.mock import patch

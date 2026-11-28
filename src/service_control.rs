@@ -32,6 +32,27 @@ pub fn product() -> io::Result<String> {
     Err(io::Error::from(io::ErrorKind::InvalidData))
 }
 
+pub fn machine_package() -> io::Result<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows::Win32::{
+        System::Com::CoTaskMemFree,
+        UI::Shell::{FOLDERID_ProgramFiles, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath},
+    };
+    let marker = std::fs::read_to_string(std::env::current_exe()?.with_file_name("package.id"))?;
+    let (_, tag) = marker.trim().split_once('|').ok_or(io::ErrorKind::InvalidData)?;
+    if tag.len() != 20 || !tag.bytes().all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b)) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let root = unsafe {
+        let path = SHGetKnownFolderPath(&FOLDERID_ProgramFiles, KNOWN_FOLDER_FLAG(0), None)
+            .map_err(io::Error::other)?;
+        let root = std::ffi::OsString::from_wide(path.as_wide());
+        CoTaskMemFree(Some(path.0.cast()));
+        std::path::PathBuf::from(root)
+    };
+    Ok(root.join(product()?).join("packages").join(tag))
+}
+
 pub fn power(enabled: bool) -> io::Result<()> {
     set_running(&format!("{}Network", product()?), enabled)
 }

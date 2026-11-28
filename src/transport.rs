@@ -29,6 +29,18 @@ pub struct SshRequest {
     pub occurred_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant: Option<SshGrant>,
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct SshGrant {
+    pub login: String,
+    pub port: u16,
+    pub host_key: String,
+    pub certificate: String,
+    pub seconds: u32,
+    pub expires_at: Option<i64>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -271,7 +283,7 @@ fn send_https(
 }
 
 #[cfg(test)]
-mod https_tests;
+pub(crate) mod https_tests;
 
 fn hex(value: &Value, length: usize) -> io::Result<String> {
     value
@@ -532,6 +544,11 @@ impl Membership {
     pub fn respond_ssh(&self, id: &str, decision: &str) -> io::Result<SshRequest> {
         Ok(serde_json::from_value(post(&self.host, "ssh/respond",
             json!({"session":self.session,"id":id,"decision":decision}))?)?)
+    }
+
+    pub fn approve_ssh(&self, id: &str, grant: &SshGrant) -> io::Result<SshRequest> {
+        Ok(serde_json::from_value(post(&self.host, "ssh/respond",
+            json!({"session":self.session,"id":id,"decision":"approve","grant":grant}))?)?)
     }
 
     pub fn refresh(&mut self, nick: &str, prefs: &std::path::Path) -> io::Result<()> {

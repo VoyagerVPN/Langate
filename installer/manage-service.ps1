@@ -7,6 +7,8 @@ $root=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) $Product
 $network=Join-Path $root 'networks'
 $binary=Join-Path $root "packages\$Tag\uplink-network-service.exe"
 $name=$Product+'Network'
+$sshRule="$Product-OpenSSH-$Tag"
+$sshRuleGroup="$Product-OpenSSH"
 $sc=Join-Path ([Environment]::SystemDirectory) 'sc.exe'
 function Invoke-Control([string[]]$Arguments) {
     & $sc @Arguments | Out-Null
@@ -28,6 +30,7 @@ if ($service) {
 }
 if ($Action -eq 'Remove') {
     if ($previous) { Invoke-Control @('delete',$name) }
+    Get-NetFirewallRule -Group $sshRuleGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     $active=Join-Path $network 'active'
     foreach ($path in $root,$network,$active) {
         $dir=Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
@@ -56,13 +59,26 @@ function Set-Binary([string]$Verb,[string]$Path) {
         if ($result.ReturnValue -ne 0) { throw "Could not update the service ($($result.ReturnValue))" }
     }
 }
+$newSshRule=$false
 try {
     Set-Binary $verb $binary
     $registered=(Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$name").ImagePath
     if ($registered -cne ('"'+$binary+'"')) { throw 'Unexpected registered service executable' }
     Invoke-Control @('sdset',$name,'D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRPWP;;;BU)')
+    $openssh=Join-Path $root "packages\$Tag\openssh\sshd.exe"
+    if (!(Test-Path -LiteralPath $openssh -PathType Leaf)) { throw 'Packaged OpenSSH is missing' }
+    if (!(Get-NetFirewallRule -Name $sshRule -ErrorAction SilentlyContinue)) {
+        $parameters = @{
+            Name=$sshRule; Group=$sshRuleGroup; DisplayName="$Product SSH"
+            Direction='Inbound'; Action='Allow'; Protocol='TCP'; Program=$openssh
+            LocalAddress='10.0.0.0/8'; RemoteAddress='10.0.0.0/8'; EdgeTraversalPolicy='Block'
+        }
+        New-NetFirewallRule @parameters | Out-Null
+        $newSshRule=$true
+    }
     if ($running) { Start-Service -Name $name }
 } catch {
+    if ($newSshRule) { Get-NetFirewallRule -Name $sshRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule }
     if ($previous) {
         Set-Binary 'config' $previous.Trim('"')
         if ($running) { Start-Service -Name $name }
@@ -71,3 +87,5 @@ try {
     }
     throw
 }
+Get-NetFirewallRule -Group $sshRuleGroup -ErrorAction SilentlyContinue |
+    Where-Object Name -CNE $sshRule | Remove-NetFirewallRule

@@ -73,7 +73,7 @@ fn create_dir(path: &Path) -> io::Result<()> {
     }
 }
 
-fn restrict(path: &Path, directory: bool) -> io::Result<()> {
+pub(crate) fn restrict(path: &Path, directory: bool) -> io::Result<()> {
     let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     unsafe {
         let mut token = ptr::null_mut();
@@ -146,7 +146,10 @@ fn restrict(path: &Path, directory: bool) -> io::Result<()> {
 
 fn key_command() -> io::Result<Command> {
     let binary = std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?;
-    let binary = PathBuf::from(binary).join("System32/OpenSSH/ssh-keygen.exe");
+    let binary = crate::service_control::machine_package().ok()
+        .map(|package| package.join("openssh/ssh-keygen.exe"))
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from(binary).join("System32/OpenSSH/ssh-keygen.exe"));
     if !binary.is_file() {
         return Err(io::Error::other(
             "Install Windows OpenSSH Client to create Uplink SSH keys.",
@@ -238,6 +241,60 @@ pub(super) fn forget(network: &str, own: &str, peer: &str, expected: &str) -> io
     forget_at(&root, &filename(network, own, peer), expected)
 }
 
+pub(super) fn connect(
+    live: &crate::transport::Membership,
+    request: &crate::transport::SshRequest,
+    peer: &crate::transport::Participant,
+) -> io::Result<String> {
+    let grant = request.grant.as_ref().ok_or(io::ErrorKind::InvalidData)?;
+    let root = location(&profile()?)?;
+    let slot = filename(&live.key(), &live.node, &peer.node);
+    let key = root.join(&slot);
+    let public = request.public_key.as_deref().ok_or(io::ErrorKind::InvalidData)?;
+    if !regular(&root, true)? || !regular(&key, false)? || public_key(&key)? != public {
+        return Err(io::Error::other("The key for this SSH request is unavailable."));
+    }
+    let own: std::net::Ipv4Addr = live.own_ip.parse().map_err(io::Error::other)?;
+    let target: std::net::Ipv4Addr = peer.ip.parse().map_err(io::Error::other)?;
+    if !target.is_private() || !own.is_private() || own.octets()[..3] != target.octets()[..3]
+        || !grant.login.chars().all(|c| c.is_alphanumeric() || "_-.".contains(c))
+        || grant.login.is_empty() || grant.port < 1024
+        || grant.expires_at.is_some_and(|until| until <= chrono::Utc::now().timestamp())
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let key_data = grant.host_key.strip_prefix("ssh-ed25519 ").ok_or(io::ErrorKind::InvalidData)?;
+    let cert_data = grant.certificate.strip_prefix("ssh-ed25519-cert-v01@openssh.com ")
+        .ok_or(io::ErrorKind::InvalidData)?;
+    if !STANDARD.decode(key_data).is_ok_and(|bytes| bytes.len() == 51)
+        || !STANDARD.decode(cert_data).is_ok_and(|bytes| (100..1024).contains(&bytes.len()))
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let certificate = root.join(format!("{slot}.cert.pub"));
+    let known = root.join(format!("{slot}.known"));
+    let address = format!("[{}]:{}", target, grant.port);
+    write_connection_file(&certificate, &format!("{}\n", grant.certificate))?;
+    write_connection_file(&known, &format!("{address} {}\n", grant.host_key))?;
+    let ssh = crate::service_control::machine_package()?.join("openssh/ssh.exe");
+    let quoted = |path: &Path| format!("'{}'", path.to_string_lossy().replace('\'', "''"));
+    Ok(format!(
+        "& {} -F none -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=none -o IdentitiesOnly=yes -o {} -o {} -i {} -b {own} -l {} -p {} {target}",
+        quoted(&ssh), quoted(Path::new(&format!("UserKnownHostsFile=\"{}\"", known.display()))),
+        quoted(Path::new(&format!("CertificateFile=\"{}\"", certificate.display()))),
+        quoted(&key), grant.login, grant.port
+    ))
+}
+
+fn write_connection_file(path: &Path, content: &str) -> io::Result<()> {
+    use std::io::Write;
+    if regular(path, false)? && fs::read_to_string(path)? == content { return Ok(()); }
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    file.write_all(content.as_bytes())?;
+    file.persist(path).map_err(|error| error.error)?;
+    Ok(())
+}
+
 fn forget_at(root: &Path, file: &str, expected: &str) -> io::Result<()> {
     if !regular(root.parent().ok_or(io::ErrorKind::InvalidInput)?, true)? || !regular(root, true)? {
         return Ok(());
@@ -245,6 +302,10 @@ fn forget_at(root: &Path, file: &str, expected: &str) -> io::Result<()> {
     let path = root.join(file);
     if regular(&path, false)? && public_key(&path)? == expected {
         fs::remove_file(path)?;
+        for suffix in [".cert.pub", ".known"] {
+            let accessory = root.join(format!("{file}{suffix}"));
+            if regular(&accessory, false)? { fs::remove_file(accessory)?; }
+        }
     }
     Ok(())
 }

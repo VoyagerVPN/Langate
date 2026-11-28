@@ -1098,11 +1098,14 @@ msgstr "Разрешить"
 msgid "Incoming SSH request"
 msgstr "Входящий запрос на SSH-доступ"
 
+msgid "Incoming and outgoing SSH requests"
+msgstr "Входящий и исходящий запросы на SSH-доступ"
+
 msgid "SSH request sent. Waiting for a response."
 msgstr "Запрос отправлен. Ожидаем решения."
 
 msgid "Review SSH request"
-msgstr "Просмотреть запрос на SSH-доступ"
+msgstr "Просмотреть SSH-запрос"
 
 msgid "Cancel SSH request"
 msgstr "Отменить запрос"
@@ -1119,9 +1122,51 @@ msgstr "Запрос на SSH-доступ отклонён · {}"
 msgid "SSH request cancelled · {}"
 msgstr "Запрос на SSH-доступ отменён · {}"
 
+msgid "SSH access granted"
+msgstr "SSH-доступ открыт"
+
+msgid "SSH access granted · {}"
+msgstr "SSH-доступ открыт · {}"
+
+msgid "SSH access revoked · {}"
+msgstr "SSH-доступ отозван · {}"
+
+msgid "SSH access expired · {}"
+msgstr "Срок SSH-доступа истёк · {}"
+
+msgid "Copy SSH command"
+msgstr "Скопировать команду SSH"
+
+msgid "Revoke SSH access to my PC"
+msgstr "Отозвать доступ к моему ПК"
+
 msgctxt "native"
-msgid "SSH access cannot be opened in this build."
-msgstr "В этой сборке SSH-доступ ещё нельзя открыть."
+msgid "Update this Uplink server to approve SSH requests."
+msgstr "Обновите сервер Uplink, чтобы разрешать SSH-доступ."
+
+msgctxt "native"
+msgid "This SSH request has no public key."
+msgstr "В запросе нет публичного ключа. Попросите участника отправить его заново."
+
+msgctxt "native"
+msgid "The Uplink network is offline."
+msgstr "Сеть Uplink отключена."
+
+msgctxt "native"
+msgid "The key for this SSH request is unavailable."
+msgstr "Ключ для этого SSH-запроса недоступен."
+
+msgctxt "native"
+msgid "Uplink could not start the SSH listener."
+msgstr "Uplink не удалось запустить приём SSH-подключений."
+
+msgctxt "native"
+msgid "This Windows account name is unsupported for SSH."
+msgstr "Имя этой учётной записи Windows не поддерживается для SSH."
+
+msgctxt "native"
+msgid "The SSH request does not belong to this Windows profile."
+msgstr "SSH-запрос не принадлежит этому профилю Windows."
 
 msgctxt "native"
 msgid "This server does not support SSH requests."
