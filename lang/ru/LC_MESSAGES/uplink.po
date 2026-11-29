@@ -1203,6 +1203,12 @@ msgstr "Для этого SSH-запроса уже используется д�
 msgid "Update server"
 msgstr "Обновить сервер"
 
+msgid "Update the client first"
+msgstr "Сначала обновите клиент"
+
+msgid "Server update available"
+msgstr "Доступно обновление сервера"
+
 msgid "Set up SSH access"
 msgstr "Настроить SSH-доступ"
 
@@ -1313,3 +1319,9 @@ msgstr "На сервере уже установлена более новая 
 msgctxt "native"
 msgid "The update bundle does not match its server revision"
 msgstr "Пакет обновления не соответствует версии сервера."
+
+msgid "What’s new"
+msgstr "Что нового"
+
+msgid "Installed v{}"
+msgstr "Установлена v{}"

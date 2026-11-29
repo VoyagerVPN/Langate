@@ -7,6 +7,20 @@ export component Label inherits Text {
     vertical-alignment: center;
     overflow: elide;
 }
+export component VersionTransition inherits HorizontalLayout {
+    in property <string> previous;
+    in property <string> next;
+    in property <string> previous-label;
+    alignment: start;
+    spacing: 8px;
+    Label {
+        text: root.previous; color: #a7abb2;
+        accessible-label: root.previous-label != "" ? root.previous-label : self.text;
+    }
+    if root.next != "": Label { text: "→"; color: #a7abb2; }
+    if root.next != "": Label { text: root.next; color: #bfec70; font-weight: 600; }
+}
+
 export component HintCard inherits Rectangle {
     in property <string> message;
     background: #303338; border-radius: 6px;

@@ -1,6 +1,7 @@
-import { DialogFrame, DialogActions, DialogButton, DialogError, DialogStep, Label, Action } from "controls.slint";
+import { DialogFrame, DialogActions, DialogButton, DialogError, DialogStep, Label, Action, VersionTransition } from "controls.slint";
 import { Tab, AvatarTile, NetworkUi } from "network.slint";
 import { TextField } from "text-field.slint";
+import { UpdateUi } from "update.slint";
 
 export global VpsUi {
     in-out property <int> step;
@@ -87,6 +88,7 @@ export component VpsDialog inherits DialogFrame {
     dismiss => {if !root.busy {root.closed();}}
     function go(p:string) {root.checking=false; root.page=p; root.field-issue="";}
     function start-upgrade(enter-access:bool) {
+        if UpdateUi.blocks-server-update { return; }
         root.manual-upgrade=enter-access;
         VpsUi.failure=""; VpsUi.upgrade-result=""; VpsUi.step=1;
         VpsUi.waiting-for-network = false;
@@ -101,6 +103,7 @@ export component VpsDialog inherits DialogFrame {
         }
     }
     function next() {
+        if root.upgrading && UpdateUi.blocks-server-update { return; }
         root.checking=true;root.attempt+=1;
         if root.page=="name" {
             if VpsUi.check("name",root.name)=="" {root.go("access");} else {root.field-issue="name";}
@@ -155,11 +158,10 @@ export component VpsDialog inherits DialogFrame {
     if root.page=="access" && root.help:Label {text:@tr("Open the access section in your VPS dashboard to set a password or choose a key.");wrap:word-wrap;color:#a7abb2;}
     if root.page=="confirm" && root.upgrading:VerticalLayout {spacing:8px;
         Label {text:root.upgrade-host;font-size:16px;font-weight:600;wrap:char-wrap;}
-        HorizontalLayout {alignment:start;spacing:8px;
-            Label {color:#a7abb2;text:root.server-revision>0?"v" + root.server-revision:"—";
-                accessible-label:root.server-revision>0?self.text:@tr("Server version unknown");}
-            if root.server-revision<root.bundled-server-revision:Label {color:#a7abb2;text:"→";}
-            if root.server-revision<root.bundled-server-revision:Label {color:#bfec70;font-weight:600;text:"v" + root.bundled-server-revision;}
+        VersionTransition {
+            previous: root.server-revision > 0 ? "v" + root.server-revision : "—";
+            previous-label: root.server-revision > 0 ? "" : @tr("Server version unknown");
+            next: root.server-revision < root.bundled-server-revision ? "v" + root.bundled-server-revision : "";
         }
         if root.server-revision<=root.bundled-server-revision:Label {text:@tr("All networks on this VPS will briefly disconnect.");wrap:word-wrap;}
         if root.server-revision>root.bundled-server-revision:Label {text:@tr("This server is already running a newer version");wrap:word-wrap;}
@@ -179,10 +181,22 @@ export component VpsDialog inherits DialogFrame {
         }
         FieldError {text:!root.checking?"":VpsUi.check("proxy_bind",root.proxy-bind)!=""?VpsUi.check("proxy_bind",root.proxy-bind):VpsUi.check("port",root.udp-port);}
     }
-    if root.page!="progress":DialogButton {width:root.card-width - 34px;primary:true;
-        available:!root.upgrading || root.page!="confirm" || root.server-revision<=root.bundled-server-revision;
-        caption:root.upgrading?(root.page=="access"?@tr("Save and update"):root.saved-access?@tr("Update server"):@tr("Set up SSH access")):
-            root.page=="confirm"?@tr("Install and create network"):@tr("Continue");invoked=>{root.next();}}
+    if root.upgrading && root.page!="progress" && UpdateUi.blocks-server-update: Label {
+        text: UpdateUi.server-update-hint; color: #a7abb2; wrap: word-wrap;
+    }
+    if root.page!="progress" && root.upgrading:DialogActions {
+        DialogButton {
+            primary:true;
+            available:!UpdateUi.blocks-server-update && (root.page!="confirm" || root.server-revision<=root.bundled-server-revision);
+            caption:root.page=="access"?@tr("Save and update"):root.saved-access?@tr("Update server"):@tr("Set up SSH access");
+            invoked=>{root.next();}
+        }
+    }
+    if root.page!="progress" && !root.upgrading:DialogButton {
+        width:root.card-width - 34px; primary:true;
+        caption:root.page=="confirm"?@tr("Install and create network"):@tr("Continue");
+        invoked=>{root.next();}
+    }
     if root.page=="progress" && !root.upgrading && VpsUi.invitation=="":VerticalLayout {spacing:7px;
         for label[i] in [@tr("Verify SSH access"),@tr("Set up the server and network"),@tr("Connect this PC"),@tr("Assign owner and get invitation")]: DialogStep {
             caption: label;

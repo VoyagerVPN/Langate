@@ -5,6 +5,7 @@ Write release notes in English for people who use Uplink. Group changes by what 
 ## Changelog format
 
 Starting with 0.1.2, maintain one file per version in `release/notes/`. Add an entry when a change is ready to ship. The GitHub release and the in-app update dialog use the same approved text from this file.
+The signed manifest includes earlier version files from this directory. Uplink displays the notes for versions newer than the installed client up to the offered version.
 
 Group entries by where people will notice the change. Use `## 🧩 Features` for major capabilities that give people a new way to use Uplink, `## 🖥️ UI` for windows, dialogs and tray controls, `## 🌐 Net` for joining, invitations and connections, and `## 🛠️ For server owners` for operating an instance. Always keep the category order Features → UI → Net → For server owners. Omit empty sections and put the most important entry first within each section.
 

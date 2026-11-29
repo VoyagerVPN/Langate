@@ -21,6 +21,9 @@ use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    cmp::Reverse,
+    collections::BTreeMap,
+    fmt::Write as _,
     fs::{self, File},
     io::{self, Read, Write},
     os::windows::{fs::OpenOptionsExt, process::CommandExt},
@@ -30,6 +33,8 @@ use std::{
 
 const REPO: &str = "VoyagerVPN/Uplink";
 const MAX_PACKAGE: u64 = 128 * 1024 * 1024;
+const MAX_MANIFEST: u64 = 64 * 1024;
+const MAX_RELEASE_NOTES: usize = 32 * 1024;
 const SETUP: &str = "Uplink-Setup.exe";
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid Uplink update")
@@ -42,7 +47,28 @@ pub struct Release {
     sha256: String,
     client_sha256: String,
     pub notes: String,
+    #[serde(default)]
+    history: BTreeMap<String, String>,
+    #[serde(default)]
+    pub server_revision: Option<u16>,
 }
+
+impl Release {
+    pub fn notes_since(&self, current: &str) -> String {
+        let mut notes = format!("# {}\n{}", self.version, self.notes);
+        let Some(current) = version(current) else { return notes };
+        let mut history: Vec<_> = self.history.iter()
+            .filter_map(|(tag, notes)| Some((version(tag)?, tag, notes)))
+            .filter(|(number, _, _)| *number > current)
+            .collect();
+        history.sort_unstable_by_key(|(number, _, _)| Reverse(*number));
+        for (_, tag, changes) in history {
+            let _ = write!(notes, "\n\n# {tag}\n{changes}");
+        }
+        notes
+    }
+}
+
 #[derive(Deserialize)]
 struct Envelope {
     payload: String,
@@ -72,7 +98,11 @@ fn verified(bytes: &[u8], public: &[u8], current: &str, tag: &str) -> io::Result
         || !(1..=MAX_PACKAGE).contains(&release.size)
         || !digest(&release.sha256)
         || !digest(&release.client_sha256)
-        || release.notes.len() > 32 * 1024
+        || release.server_revision == Some(0)
+        || release.notes.len() > MAX_RELEASE_NOTES
+        || release.history.iter().any(|(previous, notes)| {
+            !newer_stable(previous, tag) || notes.len() > MAX_RELEASE_NOTES
+        })
     {
         return Err(invalid());
     }
@@ -170,7 +200,7 @@ pub fn latest(current: &str) -> io::Result<Option<Release>> {
     let key = STANDARD
         .decode(include_str!("../release/public-key.txt").trim())
         .map_err(|_| invalid())?;
-    let signed = small(&asset(&gh.tag_name, "uplink-release.json"), 64 * 1024)?;
+    let signed = small(&asset(&gh.tag_name, "uplink-release.json"), MAX_MANIFEST)?;
     verified(&signed, &key, current, &gh.tag_name).map(Some)
 }
 fn hash(mut file: &File) -> io::Result<String> {
@@ -367,6 +397,8 @@ pub struct Status {
     pub percent: u8,
     #[serde(default)]
     pub failure: Option<Failure>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_server_revision: Option<u16>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -402,12 +434,17 @@ pub enum Phase {
     InstallFailed,
 }
 impl Status {
-    pub fn after_restart(self, current: &str, updated: bool) -> Self {
-        if !updated
-            && self.phase.failed()
-            && (self.target.is_empty() || newer_stable(current, &format!("v{}", self.target)))
-        {
-            return self;
+    pub fn after_restart(mut self, current: &str, updated: bool) -> Self {
+        if !updated {
+            let pending = newer_stable(current, &format!("v{}", self.target));
+            if self.phase.failed() && (self.target.is_empty() || pending) {
+                return self;
+            }
+            if pending {
+                self.phase = Phase::Idle;
+                self.percent = 0;
+                return self;
+            }
         }
         Self {
             phase: if updated { Phase::Updated } else { Phase::Idle },
@@ -482,8 +519,41 @@ mod tests {
                 tag,
             )
         };
-        assert_eq!(read(&signed, "v0.1.1").unwrap().size, 100);
+        let legacy = read(&signed, "v0.1.1").unwrap();
+        assert_eq!(legacy.size, 100);
+        assert_eq!(legacy.server_revision, None);
+        assert_eq!(legacy.notes_since("0.1.0"), "# 0.1.1\n## Improvements\n- Faster network discovery.");
         assert!(read(&signed, "v9.0.0").is_err());
+        let mut with_history = release.clone();
+        with_history["version"] = json!("0.1.10");
+        with_history["notes"] = json!("- Latest");
+        with_history["history"] = json!({
+            "0.1.1": "- Older",
+            "0.1.2": "- Already installed",
+            "0.1.3": "- First missed release",
+            "0.1.9": "- Next missed release",
+        });
+        let r = read(&create(with_history.clone()), "v0.1.10").unwrap();
+        assert_eq!(r.notes_since("0.1.2"),
+            "# 0.1.10\n- Latest\n\n# 0.1.9\n- Next missed release\n\n# 0.1.3\n- First missed release");
+        let mut tampered = create(with_history.clone());
+        with_history["history"]["0.1.3"] = json!("- Tampered notes");
+        tampered["payload"] = json!(STANDARD.encode(serde_json::to_vec(&with_history).unwrap()));
+        assert!(read(&tampered, "v0.1.10").is_err());
+        let mut with_server = release.clone();
+        with_server["server_revision"] = json!(7);
+        let with_server = read(&create(with_server), "v0.1.1").unwrap();
+        let pending = Status {
+            phase: Phase::Ready,
+            target: with_server.version,
+            target_server_revision: with_server.server_revision,
+            ..Status::default()
+        };
+        assert_eq!(pending.clone().after_restart("0.1.0", false).target_server_revision, Some(7));
+        assert_eq!(pending.after_restart("0.1.1", true).target_server_revision, None);
+        let mut invalid_server = release.clone();
+        invalid_server["server_revision"] = json!(0);
+        assert!(read(&create(invalid_server), "v0.1.1").is_err());
         for field in ["notes", "sha256", "version", "product"] {
             let mut changed = release.clone();
             changed[field] = json!("changed");
@@ -529,6 +599,8 @@ mod tests {
             sha256: format!("{:x}", Sha256::digest(payload)),
             client_sha256: "0".repeat(64),
             notes: String::new(),
+            history: BTreeMap::new(),
+            server_revision: None,
         };
 
         assert_eq!(release.install(&package, &profile), Err(Failure::Installer));

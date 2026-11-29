@@ -1,6 +1,6 @@
 export { SetupWindow } from "setup.slint";
 export { TrayMenu, TrayChoice } from "tray-menu.slint";
-import { UpdateUi, UpdateHeader, UpdateDialog } from "update.slint";
+import { UpdateUi, UpdateHeader, UpdateDialog, ServerUpdateBadge } from "update.slint";
 export { UpdateUi, UpdatePhase, UpdateFailure, ReleaseNote } from "update.slint";
 import { NetworkUi, NetworkPage } from "network.slint";
 import { VpsDialog, VpsUi } from "vps-dialog.slint";
@@ -11,7 +11,7 @@ export { NetworkUi, Person } from "network.slint";
 import { Label, HintCard, ButtonFocus, Action, EditableTitle, CopyFeedback, ProgressRing, DialogTrigger, DialogFrame, DialogButton, DialogActions, DialogError } from "controls.slint";
 import { ButtonStyle } from "button-style.slint";
 import { TextField } from "text-field.slint";
-import { NetworkActions, RosterMenuAction } from "roster-menu.slint";
+import { NetworkActions, RosterMenu, RosterMenuAction, RosterMenuTrigger } from "roster-menu.slint";
 import { NotificationBell } from "notifications.slint";
 export { NoticesUi, SshNotice, ServerUpdateNotice } from "notifications.slint";
 import { SshUi, SshRequestDialog } from "ssh-request.slint";
@@ -227,6 +227,7 @@ export component RoomWindow inherits Window {
     private property <int> upgrading-revision;
     private property <bool> upgrading-with-saved-access;
     function open-server-upgrade(host: string, revision: int) {
+        if UpdateUi.blocks-server-update { return; }
         VpsUi.failure = ""; VpsUi.invitation = ""; VpsUi.step = 0;
         VpsUi.upgrade-result = "";
         root.upgrading-server = host;
@@ -502,8 +503,20 @@ export component RoomWindow inherits Window {
                 spacing: 0px;
                 HorizontalLayout {
                     height: 34px;
-                    Label { text: root.room-name; font-size: 18px; font-weight: 600; horizontal-stretch: 1; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        network-title := Label {
+                            x: 0px; height: parent.height;
+                            width: min(self.preferred-width, max(0px, parent.width - (NetworkUi.server-update-available ? 28px : 0px)));
+                            text: root.room-name; font-size: 18px; font-weight: 600;
+                        }
+                        if NetworkUi.server-update-available: ServerUpdateBadge {
+                            x: network-title.width + 4px;
+                            invoked => { root.open-server-upgrade(root.room-server, NetworkUi.server-revision); }
+                        }
+                    }
                     NetworkActions {
+                        available-height: root.height - self.absolute-position.y;
                         network-key: root.invite-url; server: root.room-server;
                         can-invite: root.room-status == "";
                         can-show-password: root.password-shareable;
@@ -592,9 +605,8 @@ export component RoomWindow inherits Window {
                             }
                             member-actions := Rectangle {
                                 width: 23px;
-                                Action {
-                                    width: 24px; height: 26px; icon-only: true; borderless-focus: true; glyph-size: 16px;
-                                    glyph: @image-url("../assets/icon/more.svg"); caption: @tr("Member actions for {}", member.nick);
+                                RosterMenuTrigger {
+                                    caption: @tr("Member actions for {}", member.nick);
                                     invoked => {
                                         root.roster-target = member;
                                         root.roster-anchor = member-actions.absolute-position;
@@ -644,70 +656,63 @@ export component RoomWindow inherits Window {
     private property <Point> roster-anchor;
     private property <length> roster-anchor-right;
     private property <length> roster-anchor-bottom;
-    roster-actions := PopupWindow {
-        close-policy: close-on-click-outside;
-        x: root.roster-anchor-right - self.width;
-        y: root.roster-anchor.y > 400px || root.roster-anchor-bottom + self.height + 2px > root.height
-            ? root.roster-anchor.y - self.height - 2px : root.roster-anchor-bottom + 2px;
-        width: 220px; height: member-menu.preferred-height;
-        Rectangle {
-            background: #25272b; border-width: 1px; border-color: #43474b; border-radius: 6px;
-            member-menu := VerticalLayout {
-                padding: 4px;
-                property <bool> can-rename: root.roster-target.own || (NetworkUi.manages && !root.roster-target.creator && (!root.roster-target.admin || NetworkUi.owner));
-                if root.roster-target.ssh-inbound-access: RosterMenuAction {
-                    width: parent.width - 8px;
-                    caption: @tr("Revoke SSH access to my PC");
-                    glyph: @image-url("../assets/icon/terminal.svg");
-                    invoked => {
-                        root.ssh-member("revoke-incoming", root.roster-target.ip);
-                        root.close-roster-actions();
-                    }
-                }
-                if root.roster-target.ssh-outbound-access: RosterMenuAction {
-                    width: parent.width - 8px;
-                    caption: @tr("Copy SSH command");
-                    glyph: @image-url("../assets/icon/terminal.svg");
-                    invoked => {
-                        root.ssh-member("copy", root.roster-target.ip);
-                        root.close-roster-actions();
-                    }
-                }
-                if !root.roster-target.own && !root.roster-target.ssh-outbound-access: RosterMenuAction {
-                    width: parent.width - 8px;
-                    available: !NetworkUi.live || root.roster-target.ssh-outgoing || NetworkUi.ssh-request-supported;
-                    disabled-hint: @tr("This feature will be available after a server update.");
-                    caption: root.roster-target.ssh-outgoing ? @tr("Cancel SSH request") : @tr("Request SSH access");
-                    glyph: @image-url("../assets/icon/terminal.svg");
-                    invoked => {
-                        root.ssh-member(root.roster-target.ssh-outgoing ? "cancel" : "request", root.roster-target.ip);
-                        root.close-roster-actions();
-                    }
-                }
-                if member-menu.can-rename: RosterMenuAction {
-                    width: parent.width - 8px;
-                    available: !NetworkUi.live || NetworkUi.network-nickname-supported;
-                    disabled-hint: @tr("This feature will be available after a server update.");
-                    caption: @tr("Edit network nickname"); glyph: @image-url("../assets/icon/pencil.svg");
-                    invoked => {
-                        root.error = "";
-                        root.alias-network = root.invite-url;
-                        root.alias-name = root.roster-target.nick;
-                        root.alias-target = NetworkUi.live ? root.roster-target.node : root.roster-target.ip;
-                        root.close-roster-actions();
-                    }
-                }
-                if member-menu.can-rename && !root.roster-target.own: RosterMenuAction {
-                    width: parent.width - 8px;
-                    caption: @tr("Remove from network"); glyph: @image-url("../assets/icon/leave.svg"); danger: true;
-                    invoked => {
-                        NetworkUi.target = root.roster-target.ip;
-                        NetworkUi.target-name = root.roster-target.nick;
-                        NetworkUi.error = "";
-                        NetworkUi.modal = "remove";
-                        root.close-roster-actions();
-                    }
-                }
+    roster-actions := RosterMenu {
+        x: 0px; y: 0px;
+        anchor-right: root.roster-anchor-right;
+        anchor-top: root.roster-anchor.y - 2px; anchor-bottom: root.roster-anchor-bottom + 2px;
+        available-height: root.height;
+        property <bool> can-rename: root.roster-target.own || (NetworkUi.manages && !root.roster-target.creator && (!root.roster-target.admin || NetworkUi.owner));
+        if root.roster-target.ssh-inbound-access: RosterMenuAction {
+            width: roster-actions.action-width;
+            caption: @tr("Revoke SSH access to my PC");
+            glyph: @image-url("../assets/icon/terminal.svg");
+            invoked => {
+                root.ssh-member("revoke-incoming", root.roster-target.ip);
+                root.close-roster-actions();
+            }
+        }
+        if root.roster-target.ssh-outbound-access: RosterMenuAction {
+            width: roster-actions.action-width;
+            caption: @tr("Copy SSH command");
+            glyph: @image-url("../assets/icon/terminal.svg");
+            invoked => {
+                root.ssh-member("copy", root.roster-target.ip);
+                root.close-roster-actions();
+            }
+        }
+        if !root.roster-target.own && !root.roster-target.ssh-outbound-access: RosterMenuAction {
+            width: roster-actions.action-width;
+            available: !NetworkUi.live || root.roster-target.ssh-outgoing || NetworkUi.ssh-request-supported;
+            disabled-hint: @tr("This feature will be available after a server update.");
+            caption: root.roster-target.ssh-outgoing ? @tr("Cancel SSH request") : @tr("Request SSH access");
+            glyph: @image-url("../assets/icon/terminal.svg");
+            invoked => {
+                root.ssh-member(root.roster-target.ssh-outgoing ? "cancel" : "request", root.roster-target.ip);
+                root.close-roster-actions();
+            }
+        }
+        if roster-actions.can-rename: RosterMenuAction {
+            width: roster-actions.action-width;
+            available: !NetworkUi.live || NetworkUi.network-nickname-supported;
+            disabled-hint: @tr("This feature will be available after a server update.");
+            caption: @tr("Edit network nickname"); glyph: @image-url("../assets/icon/pencil.svg");
+            invoked => {
+                root.error = "";
+                root.alias-network = root.invite-url;
+                root.alias-name = root.roster-target.nick;
+                root.alias-target = NetworkUi.live ? root.roster-target.node : root.roster-target.ip;
+                root.close-roster-actions();
+            }
+        }
+        if roster-actions.can-rename && !root.roster-target.own: RosterMenuAction {
+            width: roster-actions.action-width;
+            caption: @tr("Remove from network"); glyph: @image-url("../assets/icon/leave.svg"); danger: true;
+            invoked => {
+                NetworkUi.target = root.roster-target.ip;
+                NetworkUi.target-name = root.roster-target.nick;
+                NetworkUi.error = "";
+                NetworkUi.modal = "remove";
+                root.close-roster-actions();
             }
         }
     }

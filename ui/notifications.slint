@@ -1,6 +1,6 @@
 import { Action, DialogScroll, HintCard, Label } from "controls.slint";
 import { RosterMenuAction } from "roster-menu.slint";
-import { UpdateUi } from "update.slint";
+import { UpdatePhase, UpdateUi } from "update.slint";
 
 export struct SshNotice {
     id: string,
@@ -47,7 +47,7 @@ export component NotificationBell inherits Rectangle {
             NoticesUi.server-unread = false;
         }
         if NoticesUi.unread || NoticesUi.server-unread || root.shows-update
-            || NoticesUi.requests.length > 0 || NoticesUi.server-updates.length > 0: Rectangle {
+            || NoticesUi.requests.length > 0 || (!UpdateUi.blocks-server-update && NoticesUi.server-updates.length > 0): Rectangle {
             x: 21px; y: 3px; width: 7px; height: 7px; border-radius: 4px;
             background: #bfec70; border-width: 1px; border-color: #151618;
         }
@@ -74,7 +74,8 @@ export component NotificationBell inherits Rectangle {
                     VerticalLayout {
                         if !root.history-open && root.shows-update: RosterMenuAction {
                             width: parent.width;
-                            caption: @tr("Update available {}", UpdateUi.target); glyph: @image-url("../assets/icon/install-update.svg"); glyph-color: #bfec70;
+                            caption: UpdateUi.phase == UpdatePhase.ready ? @tr("Install and restart") : @tr("Update available {}", UpdateUi.target);
+                            glyph: UpdateUi.client-update-icon; glyph-color: #bfec70;
                             invoked => { popup.close(); UpdateUi.dialog-open = true; }
                             Image { x: parent.width - 19px; width: 14px; height: 14px; source: @image-url("../assets/icon/chevron-right.svg"); }
                         }
@@ -82,7 +83,10 @@ export component NotificationBell inherits Rectangle {
                             width: parent.width; caption-inset: 2px;
                             visible: !root.history-open; height: root.history-open ? 0px : 29px;
                             caption: @tr("Server update · {}", update.name);
-                            glyph: @image-url("../assets/icon/install-update.svg"); glyph-color: #bfec70;
+                            available: !UpdateUi.blocks-server-update;
+                            disabled-hint: UpdateUi.server-update-hint;
+                            glyph: @image-url("../assets/icon/server-update-available.svg");
+                            glyph-color: UpdateUi.blocks-server-update ? #a7abb2 : #bfec70;
                             invoked => { root.update-server(update.network, update.server, update.revision); popup.close(); }
                             Image { x: parent.width - 19px; width: 14px; height: 14px; source: @image-url("../assets/icon/chevron-right.svg"); }
                         }

@@ -840,10 +840,17 @@ fn long_release_notes_scroll_beside_the_text() {
     }))
     .unwrap();
     let ui = RoomWindow::new().unwrap();
+    slint::select_bundled_translation("ru").unwrap();
     let update = ui.global::<UpdateUi>();
     update.set_phase(UpdatePhase::Ready);
-    update.set_target("0.1.1".into());
-    let notes = update_notes::parse(include_str!("../release/notes/v0.1.1.md"));
+    update.set_version("0.3.1".into());
+    update.set_target("0.3.5".into());
+    let notes = update_notes::parse(concat!(
+        "# 0.3.5\n", include_str!("../release/notes/v0.3.5.md"),
+        "\n# 0.3.4\n", include_str!("../release/notes/v0.3.4.md"),
+        "\n# 0.3.3\n", include_str!("../release/notes/v0.3.3.md"),
+        "\n# 0.3.2\n", include_str!("../release/notes/v0.3.2.md"),
+    ));
     update.set_notes(slint::ModelRc::new(slint::VecModel::from(notes)));
     update.set_dialog_open(true);
     ui.show().unwrap();
@@ -864,7 +871,26 @@ fn long_release_notes_scroll_beside_the_text() {
             })
         })
     };
+    let transition = |pixels: &[Rgb8Pixel]| {
+        pixels.iter().enumerate().filter_map(|(i, p)| {
+            ((100..175).contains(&(i / 388)) && (40..270).contains(&(i % 388))
+                && p.g > p.r.saturating_add(27) && p.r > 120).then_some(i)
+        }).collect::<Vec<_>>()
+    };
+    let capture = |name, pixels: &[Rgb8Pixel]| {
+        if let Some(output) = std::env::var_os("UPLINK_SETTINGS_QA_OUTPUT") {
+            let bytes: Vec<_> = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+            image::save_buffer(std::path::Path::new(&output).join(name), &bytes, 388, 540, image::ColorType::Rgb8).unwrap();
+        }
+    };
     let top = render();
+    capture("update-history.png", &top);
+    let pinned_version = transition(&top);
+    assert!(!pinned_version.is_empty(), "The destination version is highlighted above the history");
+    assert!((140..420).filter(|&y| (40..320).all(|x| {
+        let p = top[y * 388 + x];
+        (p.r, p.g, p.b) == (56, 59, 64)
+    })).count() >= 2, "Dividers frame the history and separate releases");
     let y = thumb(&top).expect("Long notes should have a thumb");
     let x = (330..348)
         .find(|&x| {
@@ -872,7 +898,7 @@ fn long_release_notes_scroll_beside_the_text() {
             (p.r, p.g, p.b) == (104, 110, 118)
         })
         .unwrap();
-    for line in 145..390 {
+    for line in y..y + 250 {
         for col in x - 7..x - 2 {
             let p = top[line * 388 + col];
             assert_eq!(
@@ -888,6 +914,8 @@ fn long_release_notes_scroll_beside_the_text() {
         delta_y: -52.,
     });
     let after_wheel = render();
+    capture("update-history-scrolled.png", &after_wheel);
+    assert_eq!(transition(&after_wheel), pinned_version, "Version transition stays visible during scroll");
     assert!(thumb(&after_wheel).unwrap() > y);
     let button = PointerEventButton::Left;
     let start = LogicalPosition::new(x as f32, (thumb(&after_wheel).unwrap() + 5) as f32);

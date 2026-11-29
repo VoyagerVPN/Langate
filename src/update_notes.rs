@@ -6,8 +6,10 @@ pub(crate) fn parse(markdown: &str) -> Vec<ReleaseNote> {
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .map(|line| {
+            let version_heading = line.starts_with("# ");
             let text = line
                 .strip_prefix("## ")
+                .or_else(|| line.strip_prefix("# "))
                 .or_else(|| line.strip_prefix("- "))
                 .unwrap_or(line);
             ReleaseNote {
@@ -17,7 +19,8 @@ pub(crate) fn parse(markdown: &str) -> Vec<ReleaseNote> {
                     .unwrap_or(text)
                     .replace("**", "")
                     .into(),
-                heading: line.starts_with("## "),
+                heading: version_heading || line.starts_with("## "),
+                version_heading,
                 bullet: line.starts_with("- "),
             }
         })

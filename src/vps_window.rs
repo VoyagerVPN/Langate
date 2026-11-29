@@ -1,4 +1,4 @@
-use crate::{NoticesUi, RoomWindow, ServerUpdateNotice, VpsUi, apply_room_change, avatar};
+use crate::{NoticesUi, RoomWindow, ServerUpdateNotice, UpdateUi, VpsUi, apply_room_change, avatar};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::{collections::BTreeMap, path::Path};
 use uplink::{i18n, settings, transport::Availability, vps};
@@ -33,8 +33,8 @@ pub fn refresh_notices(ui: &RoomWindow, rooms: &[settings::Room]) {
     }
     let notices = ui.global::<NoticesUi>();
     let previous = notices.get_server_updates();
-    let bundled = vps::server_revision();
-    let updates: Vec<_> = servers.into_iter().filter(|(_, (_, revision))| *revision < bundled)
+    let offered = i32::from(vps::server_revision()).max(ui.global::<UpdateUi>().get_server_revision_offered());
+    let updates: Vec<_> = servers.into_iter().filter(|(_, (_, revision))| i32::from(*revision) < offered)
         .map(|(server, (room, revision))| ServerUpdateNotice {
             server: server.into(), network: room.url.as_str().into(), name: room.name.as_str().into(),
             revision: i32::from(revision),

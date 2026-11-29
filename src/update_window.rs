@@ -2,12 +2,13 @@ use super::{RoomWindow, UpdateFailure, UpdatePhase, UpdateUi, update_notes};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{io, os::windows::io::AsRawHandle, path::Path};
 use uplink::{
-    changed, control,
+    changed, control, settings,
     updates::{Failure, Phase, Status},
 };
 use windows_sys::Win32::System::Threading::{INFINITE, WaitForSingleObject};
-fn apply(ui: &RoomWindow, state: Status) {
+fn apply(ui: &RoomWindow, state: Status, profile: &Path) {
     let update = ui.global::<UpdateUi>();
+    let previous_revision = update.get_server_revision_offered();
     update.set_failure(match state.failure {
         None => UpdateFailure::None,
         Some(Failure::Check) => UpdateFailure::Check,
@@ -36,15 +37,19 @@ fn apply(ui: &RoomWindow, state: Status) {
         Phase::Invalid => UpdatePhase::Invalid,
         Phase::InstallFailed => UpdatePhase::InstallFailed,
     });
-    if update.get_target().as_str() != state.target
-        || update.get_notes().row_count() == 0 && !state.notes.is_empty()
-    {
+    if update.get_notes_source().as_str() != state.notes {
         update.set_notes(ModelRc::new(VecModel::from(update_notes::parse(&state.notes))));
+        update.set_notes_source(state.notes.into());
     }
+    update.set_target_server_revision(state.target_server_revision.map_or(0, i32::from));
     update.set_target(state.target.into());
     update.set_percent(state.percent.into());
+    if update.get_server_revision_offered() != previous_revision
+        && let Ok(rooms) = settings::rooms(profile)
+    {
+        crate::vps_window::refresh_notices(ui, &rooms);
+    }
 }
-use slint::Model;
 pub fn bind(window: &RoomWindow, profile: &Path) -> io::Result<()> {
     let update = window.global::<UpdateUi>();
     update.set_channel_available(true);
@@ -53,7 +58,7 @@ pub fn bind(window: &RoomWindow, profile: &Path) -> io::Result<()> {
     if !control::tray_window().is_null()
         && let Ok(state) = Status::load(&profile)
     {
-        apply(window, state);
+        apply(window, state, &profile);
     }
     let send = |cmd| {
         let weak = window.as_weak();
@@ -73,11 +78,9 @@ pub fn bind(window: &RoomWindow, profile: &Path) -> io::Result<()> {
     let weak = window.as_weak();
     std::thread::spawn(move || {
         while unsafe { WaitForSingleObject(event.as_raw_handle(), INFINITE) } == 0 {
-            if let Ok(state) = Status::load(&profile)
-                && weak
-                    .upgrade_in_event_loop(move |ui| apply(&ui, state))
-                    .is_err()
-            {
+            let Ok(state) = Status::load(&profile) else { continue };
+            let event_profile = profile.clone();
+            if weak.upgrade_in_event_loop(move |ui| apply(&ui, state, &event_profile)).is_err() {
                 break;
             }
         }

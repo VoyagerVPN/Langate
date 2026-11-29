@@ -1,6 +1,7 @@
 import { Label, ButtonFocus, Action, EditableTitle, HintCard, DialogTrigger } from "controls.slint";
 import { TextField } from "text-field.slint";
 import { ListView } from "std-widgets.slint";
+import { UpdateUi } from "update.slint";
 
 export struct Person { name:string, ip:string, owner:bool, admin:bool, own:bool }
 export struct DropZone {x:float,y:float,w:float,h:float}
@@ -13,6 +14,8 @@ export global NetworkUi {
     in-out property <string> server;
     in-out property <int> server-revision;
     in-out property <int> bundled-server-revision;
+    out property <bool> server-update-available: live && owner
+        && server-revision < max(bundled-server-revision, UpdateUi.server-revision-offered);
     in-out property <bool> network-nickname-supported;
     in-out property <bool> ssh-request-supported;
     in-out property <string> link;

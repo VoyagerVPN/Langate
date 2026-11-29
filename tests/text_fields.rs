@@ -860,9 +860,15 @@ fn run_server_upgrade_from_network_menu(saved_access: bool) {
         let rows = pixels.chunks(388).enumerate().filter(|(_, row)| {
             row.iter().filter(|p| p.g > 185 && p.r > 130 && p.b < 150).count() > 55
         }).map(|(y, _)| y).collect::<Vec<_>>();
-        rows[rows.len() / 2] as f32
+        let y = rows[rows.len() / 2];
+        let is_green = |x: usize| {
+            let p = pixels[y * 388 + x];
+            p.g > 185 && p.r > 130 && p.b < 150
+        };
+        assert!(!is_green(194) && is_green(345), "The update button is compact and right-aligned");
+        y as f32
     };
-    let primary = || click(&ui, 194., primary_y());
+    let primary = || click(&ui, 310., primary_y());
     assert!(calls.borrow().is_empty(), "The user confirms downtime before the update starts");
     primary();
     if saved_access {
@@ -909,6 +915,78 @@ fn run_server_upgrade_from_network_menu(saved_access: bool) {
     if saved_access { capture("restored.png"); }
     key(&ui, Key::Escape);
     assert!(!ui.get_creating_network(), "A completed result can be dismissed");
+}
+
+#[test]
+fn a_pending_client_update_blocks_the_server_action_until_the_client_is_current() {
+    let (ui, surface) = open();
+    ui.set_joined(true);
+    ui.set_room_name("After hours".into());
+    ui.set_room_server("lan.example".into());
+    let network = ui.global::<NetworkUi>();
+    network.set_live(true);
+    network.set_owner(true);
+    network.set_manages(true);
+    network.set_server_revision(2);
+    network.set_bundled_server_revision(3);
+    let client = ui.global::<UpdateUi>();
+    client.set_target("0.3.6".into());
+    client.set_phase(UpdatePhase::Found);
+
+    click(&ui, 355., 74.);
+    capture_settings_qa(&surface, "network-menu-blocked.png");
+    click(&ui, 172., 175.);
+    assert!(!ui.get_creating_network(), "Сначала нужно обновить клиент");
+
+    key(&ui, Key::Escape);
+    client.set_target("".into());
+    client.set_phase(UpdatePhase::Updated);
+    click(&ui, 10., 400.);
+    click(&ui, 355., 74.);
+    click(&ui, 172., 175.);
+    assert!(ui.get_creating_network(), "Обновление сервера доступно после клиента");
+}
+
+#[test]
+fn a_server_revision_from_a_future_client_is_visible_and_blocked_in_the_network_title() {
+    let (ui, surface) = open();
+    ui.set_joined(true);
+    ui.set_room_name("LAN".into());
+    ui.set_room_server("lan.example".into());
+    let network = ui.global::<NetworkUi>();
+    network.set_live(true);
+    network.set_owner(true);
+    network.set_server_revision(4);
+    network.set_bundled_server_revision(4);
+    let title = || {
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 388 * 540];
+        surface.request_redraw();
+        surface.draw_if_needed(|renderer| { renderer.render(&mut pixels, 388); });
+        (64..84).flat_map(|y| pixels[y * 388 + 90..y * 388 + 138].iter().copied()).collect::<Vec<_>>()
+    };
+    let current = title();
+    let client = ui.global::<UpdateUi>();
+    client.set_version("0.3.5".into());
+    client.set_target_server_revision(5);
+    assert!(!network.get_server_update_available());
+    client.set_target("0.3.6".into());
+    client.set_phase(UpdatePhase::Found);
+    assert!(network.get_server_update_available());
+    let blocked = title();
+    assert!(blocked != current, "Серый значок отрисован около названия сети");
+    assert!(blocked.iter().all(|p| p.g <= p.r.saturating_add(14)));
+    capture_settings_qa(&surface, "server-update-blocked.png");
+    click(&ui, 105., 74.);
+    assert!(!ui.get_creating_network());
+
+    network.set_bundled_server_revision(5);
+    client.set_target("".into());
+    client.set_phase(UpdatePhase::Updated);
+    client.set_version("0.3.6".into());
+    assert!(title().iter().any(|p| p.g > p.r.saturating_add(25)));
+    capture_settings_qa(&surface, "server-update-available.png");
+    click(&ui, 105., 74.);
+    assert!(ui.get_creating_network(), "Значок открывает отдельное обновление сервера");
 }
 
 #[test]

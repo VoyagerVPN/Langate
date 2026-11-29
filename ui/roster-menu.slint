@@ -1,5 +1,37 @@
 import { Action, CopyFeedback, HintCard, Label } from "controls.slint";
 import { NetworkUi } from "network.slint";
+import { UpdateUi } from "update.slint";
+
+export component RosterMenuTrigger inherits Action {
+    width: 24px; height: 26px;
+    icon-only: true; borderless-focus: true; glyph-size: 16px;
+    glyph: @image-url("../assets/icon/more.svg");
+}
+
+export component RosterMenu inherits Rectangle {
+    in property <length> menu-width: 220px;
+    out property <length> action-width: root.menu-width - 8px;
+    in property <length> anchor-right;
+    in property <length> anchor-top;
+    in property <length> anchor-bottom;
+    in property <length> available-height;
+    width: 0px; height: 0px;
+    public function show() { popup.show(); }
+    public function close() { popup.close(); }
+    popup := PopupWindow {
+        close-policy: close-on-click-outside;
+        x: root.anchor-right - self.width;
+        y: root.anchor-bottom + self.height > root.available-height ? root.anchor-top - self.height : root.anchor-bottom;
+        width: root.menu-width; height: actions.preferred-height + 8px;
+        Rectangle {
+            background: #25272b; border-width: 1px; border-color: #43474b; border-radius: 6px;
+            actions := VerticalLayout {
+                x: 4px; y: 4px; width: root.action-width; height: self.preferred-height;
+                @children
+            }
+        }
+    }
+}
 
 export component RosterMenuAction inherits Action {
     in property <string> disabled-hint;
@@ -26,82 +58,79 @@ export component NetworkActions inherits Rectangle {
     in property <string> server;
     in property <bool> can-invite;
     in property <bool> can-show-password;
+    in property <length> available-height;
     private property <bool> has-invitations: root.can-invite && (NetworkUi.link-on || NetworkUi.qr-on || (NetworkUi.password-on && root.can-show-password));
     callback copy(string) -> bool;
     callback leave();
     callback update-server();
 
     width: 24px;
-    open := Action {
-        width: parent.width; height: 26px;
-        icon-only: true; borderless-focus: true; glyph-size: 16px;
-        glyph: @image-url("../assets/icon/more.svg"); caption: @tr("Network actions");
+    RosterMenuTrigger {
+        caption: @tr("Network actions");
         invoked => { menu.show(); }
     }
-    menu := PopupWindow {
-        close-policy: close-on-click-outside;
-        x: parent.width - self.width; y: parent.height - 2px; width: 255px;
-        height: actions.preferred-height;
-        Rectangle {
-            background: #25272b; border-width: 1px; border-color: #43474b; border-radius: 6px;
-            actions := VerticalLayout {
-                padding: 4px;
-                RosterMenuAction {
-                            width: parent.width;
-                    caption: @tr("Copy network address");
-                    glyph: address-receipt.active ? (address-receipt.success ? @image-url("../assets/icon/check.svg") : @image-url("../assets/icon/copy-error.svg")) : @image-url("../assets/icon/copy.svg");
-                    glyph-color: address-receipt.active ? (address-receipt.success ? #bfec70 : #e99087) : #c8cdd3;
-                    invoked => { address-receipt.show(root.copy(root.server)); }
-                    address-receipt := CopyFeedback {}
-                }
-                if root.has-invitations: RosterMenuDivider {}
-                if root.can-invite && NetworkUi.link-on: RosterMenuAction {
-                            width: parent.width;
-                    caption: @tr("Copy invitation link");
-                    glyph: link-receipt.active ? (link-receipt.success ? @image-url("../assets/icon/check.svg") : @image-url("../assets/icon/copy-error.svg")) : @image-url("../assets/icon/link.svg");
-                    glyph-color: link-receipt.active && !link-receipt.success ? #e99087 : #bfec70;
-                    available: !NetworkUi.copying-link;
-                    invoked => { NetworkUi.copy-invitation(); }
-                    link-receipt := CopyFeedback {
-                        property <int> serial: NetworkUi.copy-result;
-                        changed serial => { self.show(NetworkUi.copied-link); }
-                    }
-                }
-                if root.can-invite && root.can-show-password && NetworkUi.password-on: RosterMenuAction {
-                            width: parent.width;
-                    caption: @tr("Show login and password"); glyph: @image-url("../assets/icon/key.svg");
-                    glyph-color: #bfec70;
-                    invoked => { menu.close(); NetworkUi.show-invite("password"); }
-                }
-                if root.can-invite && NetworkUi.qr-on: RosterMenuAction {
-                            width: parent.width;
-                    caption: @tr("Show QR code"); glyph: @image-url("../assets/icon/qr.svg");
-                    glyph-color: #bfec70;
-                    invoked => { menu.close(); NetworkUi.show-invite("qr"); }
-                }
-                RosterMenuDivider {}
-                if NetworkUi.manages: RosterMenuAction {
-                            width: parent.width;
-                    caption: @tr("Network settings"); glyph: @image-url("../assets/icon/settings.svg");
-                    invoked => { menu.close(); NetworkUi.panel = "general"; NetworkUi.error = ""; }
-                }
-                if NetworkUi.live && NetworkUi.owner: RosterMenuAction {
-                    width: parent.width;
-                    caption: NetworkUi.server-revision > 0 ? @tr("Update server · v{}", NetworkUi.server-revision) : @tr("Update server");
-                    glyph: @image-url("../assets/icon/install-update.svg");
-                    glyph-color: NetworkUi.server-revision < NetworkUi.bundled-server-revision ? #bfec70 : #c8cdd3;
-                    invoked => { root.update-server(); menu.close(); }
-                }
-                if NetworkUi.live && !NetworkUi.owner: HorizontalLayout {
-                    padding-left: 8px; height: 23px;
-                    Label {color: #a7abb2; text: NetworkUi.server-revision > 0 ? @tr("Server v{}", NetworkUi.server-revision) : @tr("Server version unknown");}
-                }
-                RosterMenuAction {
-                            width: parent.width;
-                    caption: @tr("Leave network"); glyph: @image-url("../assets/icon/leave.svg"); danger: true;
-                    invoked => { menu.close(); root.leave(); }
-                }
+    menu := RosterMenu {
+        x: 0px; y: 0px;
+        menu-width: 255px; anchor-right: root.width;
+        anchor-top: -2px; anchor-bottom: root.height - 2px;
+        available-height: root.available-height;
+        RosterMenuAction {
+            width: menu.action-width;
+            caption: @tr("Copy network address");
+            glyph: address-receipt.active ? (address-receipt.success ? @image-url("../assets/icon/check.svg") : @image-url("../assets/icon/copy-error.svg")) : @image-url("../assets/icon/copy.svg");
+            glyph-color: address-receipt.active ? (address-receipt.success ? #bfec70 : #e99087) : #c8cdd3;
+            invoked => { address-receipt.show(root.copy(root.server)); }
+            address-receipt := CopyFeedback {}
+        }
+        if root.has-invitations: RosterMenuDivider {}
+        if root.can-invite && NetworkUi.link-on: RosterMenuAction {
+            width: menu.action-width;
+            caption: @tr("Copy invitation link");
+            glyph: link-receipt.active ? (link-receipt.success ? @image-url("../assets/icon/check.svg") : @image-url("../assets/icon/copy-error.svg")) : @image-url("../assets/icon/link.svg");
+            glyph-color: link-receipt.active && !link-receipt.success ? #e99087 : #bfec70;
+            available: !NetworkUi.copying-link;
+            invoked => { NetworkUi.copy-invitation(); }
+            link-receipt := CopyFeedback {
+                property <int> serial: NetworkUi.copy-result;
+                changed serial => { self.show(NetworkUi.copied-link); }
             }
+        }
+        if root.can-invite && root.can-show-password && NetworkUi.password-on: RosterMenuAction {
+            width: menu.action-width;
+            caption: @tr("Show login and password"); glyph: @image-url("../assets/icon/key.svg");
+            glyph-color: #bfec70;
+            invoked => { menu.close(); NetworkUi.show-invite("password"); }
+        }
+        if root.can-invite && NetworkUi.qr-on: RosterMenuAction {
+            width: menu.action-width;
+            caption: @tr("Show QR code"); glyph: @image-url("../assets/icon/qr.svg");
+            glyph-color: #bfec70;
+            invoked => { menu.close(); NetworkUi.show-invite("qr"); }
+        }
+        RosterMenuDivider {}
+        if NetworkUi.manages: RosterMenuAction {
+            width: menu.action-width;
+            caption: @tr("Network settings"); glyph: @image-url("../assets/icon/settings.svg");
+            invoked => { menu.close(); NetworkUi.panel = "general"; NetworkUi.error = ""; }
+        }
+        if NetworkUi.live && NetworkUi.owner: RosterMenuAction {
+            width: menu.action-width;
+            caption: NetworkUi.server-revision > 0 ? @tr("Update server · v{}", NetworkUi.server-revision) : @tr("Update server");
+            glyph: NetworkUi.server-update-available ? @image-url("../assets/icon/server-update-available.svg")
+                : @image-url("../assets/icon/server-update-install.svg");
+            glyph-color: NetworkUi.server-update-available && !UpdateUi.blocks-server-update ? #bfec70 : #a7abb2;
+            available: !UpdateUi.blocks-server-update;
+            disabled-hint: UpdateUi.server-update-hint;
+            invoked => { root.update-server(); menu.close(); }
+        }
+        if NetworkUi.live && !NetworkUi.owner: HorizontalLayout {
+            padding-left: 8px; height: 23px;
+            Label {color: #a7abb2; text: NetworkUi.server-revision > 0 ? @tr("Server v{}", NetworkUi.server-revision) : @tr("Server version unknown");}
+        }
+        RosterMenuAction {
+            width: menu.action-width;
+            caption: @tr("Leave network"); glyph: @image-url("../assets/icon/leave.svg"); danger: true;
+            invoked => { menu.close(); root.leave(); }
         }
     }
     changed network-key => { menu.close(); }

@@ -23,6 +23,7 @@ pub fn start(profile: PathBuf, updated: bool) -> SyncSender<u32> {
         let mut release = None;
         let mut package = None;
         let mut next = Instant::now();
+        let mut show_install_receipt = updated;
         loop {
             let cmd = match recv.recv_timeout(next.saturating_duration_since(Instant::now())) {
                 Ok(cmd) => cmd,
@@ -54,20 +55,22 @@ pub fn start(profile: PathBuf, updated: bool) -> SyncSender<u32> {
                 continue;
             }
             if cmd == control::UPDATE_CHECK || cmd == control::UPDATE_AUTO {
-                if cmd == control::UPDATE_AUTO && (!auto() || state.phase == Phase::Ready) {
+                if cmd == control::UPDATE_AUTO && state.phase == Phase::Ready {
                     next = Instant::now() + Duration::from_secs(6 * 3600);
                     continue;
                 }
+                let show_installed = std::mem::take(&mut show_install_receipt) && cmd == control::UPDATE_AUTO;
                 next = Instant::now() + Duration::from_secs(6 * 3600);
                 // После перезапуска сохраняем объяснение сбоя, пока не вышла замена
                 // или пользователь сам не запустил повторную проверку.
-                let latest = if cmd == control::UPDATE_AUTO && state.phase.failed() && !state.target.is_empty() {
+                let latest = if cmd == control::UPDATE_AUTO && state.phase.failed() && !state.target.is_empty()
+                    && !matches!(state.failure, Some(Failure::Check | Failure::Release))
+                {
                     match updates::latest(&state.target) {
                         Ok(Some(newer)) => Ok(Some(newer)),
                         _ => continue,
                     }
                 } else {
-                    state = Status::default();
                     publish(&mut state, Phase::Checking);
                     updates::latest(current)
                 };
@@ -77,13 +80,14 @@ pub fn start(profile: PathBuf, updated: bool) -> SyncSender<u32> {
                     Ok(Some(r)) => {
                         state = Status::default();
                         state.target = r.version.clone();
-                        state.notes = r.notes.clone();
+                        state.target_server_revision = r.server_revision;
+                        state.notes = r.notes_since(current);
                         release = Some(r);
                         publish(&mut state, Phase::Found);
                     }
                     Ok(None) => {
                         state = Status::default();
-                        publish(&mut state, Phase::Current);
+                        publish(&mut state, if show_installed { Phase::Updated } else { Phase::Current });
                         continue;
                     }
                     Err(e) => {

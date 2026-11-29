@@ -1,20 +1,27 @@
-import { Label, HintCard, ButtonFocus, ProgressRing, DialogFrame, DialogActions, DialogButton, DialogScroll, DialogTrigger } from "controls.slint";
+import { Action, Label, HintCard, ButtonFocus, ProgressRing, DialogFrame, DialogActions, DialogButton, DialogScroll, DialogTrigger, VersionTransition } from "controls.slint";
 
 export enum UpdatePhase { idle, checking, current, found, loading, verifying, ready, restarting, updated, offline, invalid, install-failed }
 export enum UpdateFailure { none, check, release, download, storage, package, permission, busy, install-files, installer, client-files, client-start, updater }
-export struct ReleaseNote { text: string, heading: bool, bullet: bool, new-entry: bool }
+export struct ReleaseNote { text: string, heading: bool, version-heading: bool, bullet: bool, new-entry: bool }
 export global UpdateUi {
     in-out property <UpdatePhase> phase;
     in-out property <UpdateFailure> failure;
     in-out property <string> version;
     in-out property <string> target;
+    in-out property <int> target-server-revision;
     in-out property <[ReleaseNote]> notes;
+    in-out property <string> notes-source;
     in-out property <int> percent;
     in-out property <bool> dialog-open;
     in-out property <bool> channel-available;
     callback check();
     callback download();
     callback install();
+    out property <bool> blocks-server-update: target != "" || phase == UpdatePhase.checking;
+    out property <int> server-revision-offered: target != "" ? target-server-revision : 0;
+    out property <string> server-update-hint: target != "" ? @tr("Update the client first") : @tr("Checking for updates…");
+    out property <image> client-update-icon: phase == UpdatePhase.ready ? @image-url("../assets/icon/client-update-install.svg")
+        : @image-url("../assets/icon/client-update-available.svg");
     out property <bool> readable: phase == UpdatePhase.found || phase == UpdatePhase.loading || phase == UpdatePhase.verifying || phase == UpdatePhase.ready;
     out property <bool> busy: phase == UpdatePhase.checking || phase == UpdatePhase.verifying || phase == UpdatePhase.restarting;
     out property <bool> failed: phase == UpdatePhase.invalid || phase == UpdatePhase.offline || phase == UpdatePhase.install-failed;
@@ -53,6 +60,19 @@ export global UpdateUi {
     }
 }
 
+export component ServerUpdateBadge inherits Action {
+    width: 24px; height: 26px;
+    icon-only: true; glyph-size: 16px;
+    available: !UpdateUi.blocks-server-update;
+    caption: root.available ? @tr("Server update available") : UpdateUi.server-update-hint;
+    glyph: @image-url("../assets/icon/server-update-available.svg");
+    glyph-color: root.available ? #bfec70 : #a7abb2;
+    if !root.available: Rectangle {
+        TouchArea { mouse-cursor: help; }
+        Tooltip { HintCard { message: root.caption; } }
+    }
+}
+
 component Ring inherits Rectangle {
     width: 18px; height: 18px;
     property <bool> partial: UpdateUi.busy || UpdateUi.phase == UpdatePhase.loading;
@@ -69,8 +89,6 @@ component Ring inherits Rectangle {
     }
     property <bool> failed-symbol: UpdateUi.failed;
     if UpdateUi.failed: Rectangle { x: 8.25px; y: 11.4px; width: 1.5px; height: 1.5px; border-radius: self.width / 2; background: root.ink; }
-    if UpdateUi.phase == UpdatePhase.found: Path { width: 18px; height: 18px; viewbox-width: 24; viewbox-height: 24;
-        commands: "M8.7 12.3l3.3 3.3 3.3-3.3"; stroke: root.ink; stroke-width: 1.5px; }
 }
 
 export component UpdateHeader inherits HorizontalLayout {
@@ -114,8 +132,10 @@ export component UpdateHeader inherits HorizontalLayout {
             }
             if !UpdateUi.busy && UpdateUi.phase != UpdatePhase.loading: DialogTrigger {
                 width: 24px; height: 28px; icon-only: true; caption: UpdateUi.hint;
-                if UpdateUi.phase == UpdatePhase.ready: Image { width: 18px; height: 18px; source: @image-url("../assets/icon/install-update.svg"); }
-                if UpdateUi.phase != UpdatePhase.ready: Ring {}
+                if UpdateUi.phase == UpdatePhase.ready || UpdateUi.phase == UpdatePhase.found: Image {
+                    width: 18px; height: 18px; source: UpdateUi.client-update-icon;
+                }
+                if UpdateUi.failed: Ring {}
                 dialog-open: UpdateUi.dialog-open;
                 open-dialog => { UpdateUi.act(); }
             }
@@ -123,16 +143,29 @@ export component UpdateHeader inherits HorizontalLayout {
     }
 }
 
+component ReleaseNotesDivider inherits Rectangle {
+    height: 1px;
+    background: #383b40;
+}
+
 component ReleaseNotes inherits DialogScroll {
-    for note in UpdateUi.notes: HorizontalLayout { spacing: 6px;
-        if note.bullet: Label { width: 10px; text: "•"; color: #92999f; vertical-alignment: top; }
-        Text {
-            horizontal-stretch: 1; text: note.new-entry ? "\u{2003}" + note.text : note.text;
-            wrap: word-wrap; font-size: 13px; font-weight: note.heading ? 600 : 400; color: note.heading ? #eff0f2 : #d0d3d7;
-            if note.new-entry: Path {
-                x: 0; y: 3px; width: 10px; height: 10px;
-                viewbox-width: 16; viewbox-height: 16; fill: #d0d3d7;
-                commands: "M8 0 Q9 7 16 8 Q9 9 8 16 Q7 9 0 8 Q7 7 8 0 Z";
+    for note[index] in UpdateUi.notes: VerticalLayout {
+        if note.version-heading: VerticalLayout {
+            spacing: 9px;
+            if index > 0: ReleaseNotesDivider {}
+            Label { text: note.text; font-size: 17px; font-weight: 600; }
+        }
+        if !note.version-heading: HorizontalLayout { spacing: 6px;
+            if note.bullet: Label { width: 10px; text: "•"; color: #92999f; vertical-alignment: top; }
+            Text {
+                horizontal-stretch: 1; text: note.new-entry ? "\u{2003}" + note.text : note.text;
+                wrap: word-wrap; font-size: 13px;
+                font-weight: note.heading ? 600 : 400; color: note.heading ? #eff0f2 : #d0d3d7;
+                if note.new-entry: Path {
+                    x: 0; y: 3px; width: 10px; height: 10px;
+                    viewbox-width: 16; viewbox-height: 16; fill: #d0d3d7;
+                    commands: "M8 0 Q9 7 16 8 Q9 9 8 16 Q7 9 0 8 Q7 7 8 0 Z";
+                }
             }
         }
     }
@@ -140,7 +173,7 @@ component ReleaseNotes inherits DialogScroll {
 
 export component UpdateDialog inherits DialogFrame {
     private property <UpdatePhase> current-phase: UpdateUi.phase;
-    title: UpdateUi.title;
+    title: UpdateUi.readable ? @tr("What’s new") : UpdateUi.title;
     init => { self.focus(); }
     changed current-phase => { self.focus(); }
     dismiss => { UpdateUi.dialog-open = false; }
@@ -151,6 +184,14 @@ export component UpdateDialog inherits DialogFrame {
             caption: UpdateUi.retry-available ? @tr("Try again") : @tr("Close");
             invoked => { if UpdateUi.retry-available { UpdateUi.check(); } else { UpdateUi.dialog-open = false; } }
         }
+    }
+    if UpdateUi.readable && UpdateUi.version != "" && UpdateUi.target != "": VerticalLayout {
+        spacing: 10px;
+        VersionTransition {
+            previous: @tr("Installed v{}", UpdateUi.version);
+            next: "v" + UpdateUi.target;
+        }
+        ReleaseNotesDivider {}
     }
     if UpdateUi.readable: ReleaseNotes {}
     if UpdateUi.readable: DialogActions {
