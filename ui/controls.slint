@@ -52,6 +52,7 @@ export component Action inherits Rectangle {
     in property <bool> filled;
     in property <color> hover-background: ButtonStyle.hover-background;
     in property <bool> borderless-focus;
+    in property <bool> focus-on-pointer: true;
     in property <bool> selected;
     in property <color> selected-label-color: #bfec70;
     in property <bool> title-button;
@@ -98,10 +99,18 @@ export component Action inherits Rectangle {
     touch := TouchArea {
         enabled:root.available;
         mouse-cursor: pointer;
-        pointer-event(event) => { if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { keys.focus-from-pointer(); } }
+        pointer-event(event) => { if root.focus-on-pointer && event.kind == PointerEventKind.down && event.button == PointerEventButton.left { keys.focus-from-pointer(); } }
         clicked => {root.hide-tip=true;root.invoked();}
     }
 }
+export component IconTrigger inherits Action {
+    in property <bool> active;
+    in property <color> idle-glyph-color: transparent;
+    icon-only: true;
+    glyph-color: root.active ? #bfec70 : root.idle-glyph-color;
+    hover-background: root.active ? transparent : ButtonStyle.hover-background;
+}
+
 export component EditableTitle inherits Rectangle {
     in property <string> value;
     in property <string> field-name;

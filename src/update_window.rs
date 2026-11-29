@@ -3,7 +3,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{io, os::windows::io::AsRawHandle, path::Path};
 use uplink::{
     changed, control, settings,
-    updates::{Failure, Phase, Status},
+    updates::{Failure, Phase, Status, installed_notes},
 };
 use windows_sys::Win32::System::Threading::{INFINITE, WaitForSingleObject};
 fn apply(ui: &RoomWindow, state: Status, profile: &Path) {
@@ -52,6 +52,9 @@ fn apply(ui: &RoomWindow, state: Status, profile: &Path) {
 }
 pub fn bind(window: &RoomWindow, profile: &Path) -> io::Result<()> {
     let update = window.global::<UpdateUi>();
+    update.set_installed_notes(ModelRc::new(VecModel::from(update_notes::parse(
+        &installed_notes(env!("CARGO_PKG_VERSION")),
+    ))));
     update.set_channel_available(true);
     let event = changed::listen_update()?;
     let profile = profile.to_owned();

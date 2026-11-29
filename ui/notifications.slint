@@ -1,4 +1,4 @@
-import { Action, DialogScroll, HintCard, Label } from "controls.slint";
+import { Action, DialogScroll, HintCard, IconTrigger, Label } from "controls.slint";
 import { RosterMenuAction } from "roster-menu.slint";
 import { UpdatePhase, UpdateUi } from "update.slint";
 
@@ -37,8 +37,8 @@ export component NotificationBell inherits Rectangle {
     property <bool> shows-update: UpdateUi.readable;
     callback update-server(string, string, int);
     width: 30px;
-    Action {
-        width: 30px; height: 30px; icon-only: true;
+    IconTrigger {
+        width: 30px; height: 30px; active: popup.is-open; focus-on-pointer: false;
         caption: @tr("Notifications"); glyph: @image-url("../assets/icon/bell.svg"); glyph-size: 18px;
         invoked => {
             root.history-open = false;
@@ -76,7 +76,7 @@ export component NotificationBell inherits Rectangle {
                             width: parent.width;
                             caption: UpdateUi.phase == UpdatePhase.ready ? @tr("Install and restart") : @tr("Update available {}", UpdateUi.target);
                             glyph: UpdateUi.client-update-icon; glyph-color: #bfec70;
-                            invoked => { popup.close(); UpdateUi.dialog-open = true; }
+                            invoked => { popup.close(); UpdateUi.open-update(); }
                             Image { x: parent.width - 19px; width: 14px; height: 14px; source: @image-url("../assets/icon/chevron-right.svg"); }
                         }
                         for update in NoticesUi.server-updates: RosterMenuAction {

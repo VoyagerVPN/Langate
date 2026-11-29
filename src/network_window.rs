@@ -1,7 +1,22 @@
 use super::*;
-use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+use slint::winit_030::{
+    EventResult, WinitWindowAccessor,
+    winit::event::{ElementState, TouchPhase, WindowEvent},
+};
 use std::{cell::RefCell, path::PathBuf};
 type Editor = Rc<RefCell<Option<avatar::Draft>>>;
+
+fn cursor_in_window(window: &slint::Window) -> Option<(f32, f32)> {
+    window.with_winit_window(|native| {
+        let mut point = windows_sys::Win32::Foundation::POINT::default();
+        if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut point) } == 0 {
+            return None;
+        }
+        let origin = native.inner_position().ok()?;
+        let scale = window.scale_factor();
+        Some(((point.x - origin.x) as f32 / scale, (point.y - origin.y) as f32 / scale))
+    }).flatten()
+}
 
 fn problem(ui: &RoomWindow, e: io::Error) {
     ui.global::<NetworkUi>()
@@ -259,6 +274,19 @@ pub(super) fn bind_network(window: &RoomWindow, prefs: Rc<PathBuf>) {
     let weak = window.as_weak();
     window.window().on_winit_window_event(move |win, event| {
         if let Some(ui) = weak.upgrade() {
+            if ui.get_version_tip_visible() {
+                let press = match event {
+                    WindowEvent::MouseInput { state: ElementState::Pressed, .. } => cursor_in_window(win),
+                    WindowEvent::Touch(touch) if touch.phase == TouchPhase::Started => {
+                        let position = touch.location.to_logical::<f32>(win.scale_factor().into());
+                        Some((position.x, position.y))
+                    }
+                    _ => None,
+                };
+                if let Some((x, y)) = press {
+                    ui.invoke_dismiss_version_tip_at(x, y);
+                }
+            }
             let net = ui.global::<NetworkUi>();
             if let WindowEvent::ScaleFactorChanged { scale_factor, .. } = event
                 && net.get_modal() == "crop"
@@ -273,27 +301,11 @@ pub(super) fn bind_network(window: &RoomWindow, prefs: Rc<PathBuf>) {
                     WindowEvent::HoveredFileCancelled => net.set_dragging_file(false),
                     WindowEvent::DroppedFile(path) => {
                         net.set_dragging_file(false);
-                        let on_tile = win
-                            .with_winit_window(|w| {
-                                let mut pt = windows_sys::Win32::Foundation::POINT::default();
-                                if unsafe {
-                                    windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(
-                                        &mut pt,
-                                    )
-                                } == 0
-                                {
-                                    return false;
-                                }
-                                let Ok(origin) = w.inner_position() else {
-                                    return false;
-                                };
-                                let x = (pt.x - origin.x) as f32 / win.scale_factor();
-                                let y = (pt.y - origin.y) as f32 / win.scale_factor();
-                                let bounds = net.get_drop_bounds();
-                                (bounds.x..bounds.x + bounds.w).contains(&x)
-                                    && (bounds.y..bounds.y + bounds.h).contains(&y)
-                            })
-                            .unwrap_or(false);
+                        let bounds = net.get_drop_bounds();
+                        let on_tile = cursor_in_window(win).is_some_and(|(x, y)| {
+                            (bounds.x..bounds.x + bounds.w).contains(&x)
+                                && (bounds.y..bounds.y + bounds.h).contains(&y)
+                        });
                         if on_tile {
                             load_file(&ui, &draft, path.clone());
                         }

@@ -1,16 +1,17 @@
-import { Action, CopyFeedback, HintCard, Label } from "controls.slint";
+import { Action, CopyFeedback, HintCard, IconTrigger, Label } from "controls.slint";
 import { NetworkUi } from "network.slint";
 import { UpdateUi } from "update.slint";
 
-export component RosterMenuTrigger inherits Action {
+export component RosterMenuTrigger inherits IconTrigger {
     width: 24px; height: 26px;
-    icon-only: true; borderless-focus: true; glyph-size: 16px;
+    borderless-focus: true; focus-on-pointer: false; glyph-size: 16px;
     glyph: @image-url("../assets/icon/more.svg");
 }
 
 export component RosterMenu inherits Rectangle {
     in property <length> menu-width: 220px;
     out property <length> action-width: root.menu-width - 8px;
+    out property <bool> is-open: popup.is-open;
     in property <length> anchor-right;
     in property <length> anchor-top;
     in property <length> anchor-bottom;
@@ -66,6 +67,7 @@ export component NetworkActions inherits Rectangle {
 
     width: 24px;
     RosterMenuTrigger {
+        active: menu.is-open;
         caption: @tr("Network actions");
         invoked => { menu.show(); }
     }

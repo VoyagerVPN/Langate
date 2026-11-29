@@ -7,6 +7,9 @@ use std::{cell::RefCell, rc::Rc};
 
 slint::include_modules!();
 
+#[path = "../src/update_notes.rs"]
+mod update_notes;
+
 struct Desktop(Rc<MinimalSoftwareWindow>);
 impl Platform for Desktop {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
@@ -96,7 +99,7 @@ fn the_entire_title_bar_drags_except_for_active_controls() {
     assert_eq!(drag(48., 62.), 0, "The content should stay outside the drag area");
     assert_eq!(drag(118., 25.), 0, "The version is a button while idle");
     updates.set_phase(UpdatePhase::Checking);
-    assert_eq!(drag(118., 25.), 1, "An inactive version should allow dragging");
+    assert_eq!(drag(118., 25.), 0, "Version history is reachable while checking for updates");
     assert_eq!(drag(285., 25.), 0, "A settings-button drag must not move the window");
     ui.set_settings_open(false);
     click(&ui, 285., 25.);
@@ -687,6 +690,14 @@ fn version_opens_release_notes_without_starting_download() {
     let (ui, _surface) = open();
     let update = ui.global::<UpdateUi>();
     update.set_version("0.1.0".into());
+    let checks = Rc::new(RefCell::new(0));
+    let invoked = checks.clone();
+    update.on_check(move || *invoked.borrow_mut() += 1);
+    click(&ui, 120., 29.);
+    assert_eq!(*checks.borrow(), 0, "Opening version history does not check for updates");
+    assert!(update.get_dialog_open(), "History is available with no pending update");
+    assert!(update.get_history_open());
+    key(&ui, Key::Escape);
     update.set_target("0.1.1".into());
     update.set_phase(UpdatePhase::Found);
     click(&ui, 120., 29.);
@@ -696,6 +707,100 @@ fn version_opens_release_notes_without_starting_download() {
     assert!(!update.get_dialog_open());
     key(&ui, Key::Return);
     assert!(update.get_dialog_open(), "Enter reopens release notes from the restored version button");
+    key(&ui, Key::Escape);
+    click(&ui, 148., 29.);
+    assert!(update.get_dialog_open() && !update.get_history_open(), "The adjacent icon opens the offered update");
+}
+
+#[test]
+fn completing_welcome_points_to_the_history_and_manual_checks_live_in_settings() {
+    let (ui, surface) = open();
+    slint::select_bundled_translation("ru").unwrap();
+    let update = ui.global::<UpdateUi>();
+    update.set_version("0.3.6".into());
+    update.set_channel_available(true);
+    update.set_installed_notes(slint::ModelRc::new(slint::VecModel::from(update_notes::parse(
+        &uplink::updates::installed_notes("0.3.6"),
+    ))));
+    let checks = Rc::new(RefCell::new(0));
+    let invoke_check = checks.clone();
+    update.on_check(move || *invoke_check.borrow_mut() += 1);
+    let without_tip = count_color(&surface, (48, 51, 56));
+    ui.set_welcome_open(true);
+    platform::update_timers_and_animations();
+    let weak = ui.as_weak();
+    ui.on_finish_welcome(move |_| weak.upgrade().unwrap().set_welcome_open(false));
+    key(&ui, Key::Return);
+    platform::update_timers_and_animations();
+    assert!(!ui.get_welcome_open(), "Saving the nickname completes first-run setup");
+    assert!(count_color(&surface, (48, 51, 56)) > without_tip + 1000, "The history tip is visible");
+    let pointer_click = |x, y| {
+        ui.invoke_dismiss_version_tip_at(x, y);
+        click(&ui, x, y);
+    };
+    pointer_click(180., 65.);
+    assert!(count_color(&surface, (48, 51, 56)) > without_tip + 1000, "Clicking the tip leaves it visible");
+    capture_settings_qa(&surface, "welcome-history-tip.png");
+    ui.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(284., 25.) });
+    assert!(count_color(&surface, (56, 59, 64)) > 300, "Settings still reacts to hover while the tip is open");
+    pointer_click(284., 25.);
+    assert!(ui.get_settings_open(), "The first click outside the tip opens Settings");
+    click(&ui, 284., 25.);
+    assert!(!ui.get_settings_open());
+    ui.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(12., 450.) });
+    assert_eq!(count_color(&surface, (48, 51, 56)), without_tip, "The dismissed tip stays closed after leaving Settings");
+    click(&ui, 118., 25.);
+    assert!(update.get_history_open());
+    capture_settings_qa(&surface, "installed-history.png");
+    key(&ui, Key::Escape);
+    assert_eq!(count_color(&surface, (48, 51, 56)), without_tip, "Opening history dismisses the tip");
+    assert_eq!(*checks.borrow(), 0);
+    click(&ui, 284., 25.);
+    assert!(ui.get_settings_open());
+    capture_settings_qa(&surface, "manual-update-settings.png");
+    click(&ui, 304., 402.);
+    assert_eq!(*checks.borrow(), 1, "Settings invokes the manual check");
+}
+
+#[test]
+fn open_popovers_color_their_trigger_and_clear_it_on_an_outside_click() {
+    let (ui, surface) = open();
+    ui.global::<UpdateUi>().set_version("0.3.6".into());
+    ui.set_joined(true);
+    ui.set_room_name("LAN".into());
+    ui.set_members(slint::ModelRc::from([Member {
+        nick: "Mira".into(), ip: "192.0.2.10".into(), ..Default::default()
+    }]));
+    let render = || {
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 388 * 540];
+        surface.request_redraw();
+        surface.draw_if_needed(|renderer| { renderer.render(&mut pixels, 388); });
+        pixels
+    };
+    let green_icon = |pixels: &[slint::Rgb8Pixel], x: usize, y: usize| {
+        (y - 8..y + 8).any(|y| (x - 8..x + 8).any(|x| {
+            let p = pixels[y * 388 + x];
+            p.g > 155 && p.g > p.r.saturating_add(28)
+        }))
+    };
+    for (x, y, name) in [
+        (252, 25, "notifications-active.png"),
+        (360, 72, "network-menu-active.png"),
+        (360, 141, "member-menu-active.png"),
+    ] {
+        assert!(!green_icon(&render(), x, y));
+        click(&ui, x as f32, y as f32);
+        assert!(green_icon(&render(), x, y), "The opened popup marks its trigger in green");
+        capture_settings_qa(&surface, name);
+        click(&ui, 12., 450.);
+        let closed = render();
+        assert!(!green_icon(&closed, x, y), "Clicking elsewhere clears the active color");
+        assert!((y - 14..y + 15).all(|y| (x - 14..x + 12).all(|x| {
+            let p = closed[y * 388 + x];
+            (p.r, p.g, p.b) != (140, 146, 154)
+        })), "A mouse-dismissed popup leaves no focus outline");
+        if x == 252 { capture_settings_qa(&surface, "notifications-dismissed.png"); }
+    }
 }
 
 #[test]

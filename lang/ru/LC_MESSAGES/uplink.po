@@ -1325,3 +1325,9 @@ msgstr "Что нового"
 
 msgid "Installed v{}"
 msgstr "Установлена v{}"
+
+msgid "Version history"
+msgstr "История версий"
+
+msgid "Click the version number to see what changed in Uplink."
+msgstr "Нажмите на номер версии, чтобы посмотреть историю изменений Uplink."

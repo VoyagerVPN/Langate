@@ -40,8 +40,27 @@ fn build_language_catalog() {
     .unwrap();
 }
 
+fn build_release_history() {
+    println!("cargo:rerun-if-changed=release/notes");
+    let mut source = String::from("const RELEASE_NOTES: &[(&str, &str)] = &[\n");
+    let mut paths: Vec<_> = fs::read_dir("release/notes").unwrap().map(|entry| entry.unwrap().path()).collect();
+    paths.sort_unstable();
+    for path in paths {
+        if path.extension().and_then(|value| value.to_str()) != Some("md") {
+            continue;
+        }
+        let Some(version) = path.file_stem().and_then(|value| value.to_str())
+            .and_then(|stem| stem.strip_prefix('v')) else { continue };
+        let notes = fs::read_to_string(&path).unwrap();
+        writeln!(source, "({version:?}, {:?}),", notes.trim()).unwrap();
+    }
+    source.push_str("];\n");
+    fs::write(PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("release_history.rs"), source).unwrap();
+}
+
 fn main() {
     build_language_catalog();
+    build_release_history();
     let config = slint_build::CompilerConfiguration::new()
         .with_default_translation_context(slint_build::DefaultTranslationContext::None)
         .with_bundled_translations("lang");

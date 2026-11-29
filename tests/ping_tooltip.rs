@@ -755,7 +755,7 @@ fn room_buttons_show_background_only_while_hovered() {
     ui.window()
         .dispatch_event(WindowEvent::PointerReleased { position, button });
     let p = render()[16 * 388 + 273];
-    assert_eq!((p.r, p.g, p.b), (56, 59, 64));
+    assert_eq!((p.r, p.g, p.b), (21, 22, 24), "Открытые настройки выделяются только цветом иконки");
     ui.window().dispatch_event(WindowEvent::PointerMoved {
         position: LogicalPosition::new(8., 430.),
     });
@@ -796,6 +796,35 @@ fn room_buttons_show_background_only_while_hovered() {
     assert_eq!(header(&main), header(&before));
     let p = main[67 * 388 + 200];
     assert_eq!((p.r, p.g, p.b), (21, 22, 24), "На главном экране нет панели профиля");
+}
+
+#[test]
+fn the_first_run_history_tip_expires_after_ten_seconds() {
+    let surface = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let time_ms = Rc::new(Cell::new(10));
+    platform::set_platform(Box::new(TestDesktop { surface: surface.clone(), time_ms: time_ms.clone() })).unwrap();
+    let ui = RoomWindow::new().unwrap();
+    ui.global::<UpdateUi>().set_version("0.3.6".into());
+    ui.show().unwrap();
+    surface.set_size(PhysicalSize::new(388, 540));
+    let tip_visible = || {
+        platform::update_timers_and_animations();
+        let mut pixels = vec![Rgb8Pixel::default(); 388 * 540];
+        surface.request_redraw();
+        surface.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, 388);
+        });
+        let pixel = pixels[55 * 388 + 346];
+        (pixel.r, pixel.g, pixel.b) == (48, 51, 56)
+    };
+    ui.set_welcome_open(true);
+    assert!(!tip_visible());
+    ui.set_welcome_open(false);
+    assert!(tip_visible());
+    time_ms.set(10_009);
+    assert!(tip_visible());
+    time_ms.set(10_011);
+    assert!(!tip_visible());
 }
 
 #[test]

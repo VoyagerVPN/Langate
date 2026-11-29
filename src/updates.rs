@@ -23,7 +23,6 @@ use sha2::{Digest, Sha256};
 use std::{
     cmp::Reverse,
     collections::BTreeMap,
-    fmt::Write as _,
     fs::{self, File},
     io::{self, Read, Write},
     os::windows::{fs::OpenOptionsExt, process::CommandExt},
@@ -36,6 +35,28 @@ const MAX_PACKAGE: u64 = 128 * 1024 * 1024;
 const MAX_MANIFEST: u64 = 64 * 1024;
 const MAX_RELEASE_NOTES: usize = 32 * 1024;
 const SETUP: &str = "Uplink-Setup.exe";
+include!(concat!(env!("OUT_DIR"), "/release_history.rs"));
+
+fn versioned_notes<'a>(
+    notes: impl IntoIterator<Item = (&'a str, &'a str)>,
+    include: impl Fn([u16; 3]) -> bool,
+) -> String {
+    let mut sections: Vec<_> = notes.into_iter()
+        .filter_map(|(tag, notes)| Some((version(tag)?, tag, notes)))
+        .filter(|(number, _, _)| include(*number))
+        .collect();
+    sections.sort_unstable_by_key(|(number, _, _)| Reverse(*number));
+    sections.into_iter()
+        .map(|(_, tag, notes)| format!("# {tag}\n{notes}"))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+pub fn installed_notes(current: &str) -> String {
+    let Some(current) = version(current) else { return String::new() };
+    versioned_notes(RELEASE_NOTES.iter().copied(), |number| number <= current)
+}
+
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid Uplink update")
 }
@@ -55,17 +76,12 @@ pub struct Release {
 
 impl Release {
     pub fn notes_since(&self, current: &str) -> String {
-        let mut notes = format!("# {}\n{}", self.version, self.notes);
-        let Some(current) = version(current) else { return notes };
-        let mut history: Vec<_> = self.history.iter()
-            .filter_map(|(tag, notes)| Some((version(tag)?, tag, notes)))
-            .filter(|(number, _, _)| *number > current)
-            .collect();
-        history.sort_unstable_by_key(|(number, _, _)| Reverse(*number));
-        for (_, tag, changes) in history {
-            let _ = write!(notes, "\n\n# {tag}\n{changes}");
-        }
-        notes
+        let Some(current) = version(current) else { return format!("# {}\n{}", self.version, self.notes) };
+        versioned_notes(
+            std::iter::once((self.version.as_str(), self.notes.as_str()))
+                .chain(self.history.iter().map(|(version, notes)| (version.as_str(), notes.as_str()))),
+            |number| number > current,
+        )
     }
 }
 

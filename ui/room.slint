@@ -1,6 +1,6 @@
 export { SetupWindow } from "setup.slint";
 export { TrayMenu, TrayChoice } from "tray-menu.slint";
-import { UpdateUi, UpdateHeader, UpdateDialog, ServerUpdateBadge } from "update.slint";
+import { UpdateUi, UpdateHeader, UpdateDialog, UpdatePhase, ServerUpdateBadge, VersionHistoryHint } from "update.slint";
 export { UpdateUi, UpdatePhase, UpdateFailure, ReleaseNote } from "update.slint";
 import { NetworkUi, NetworkPage } from "network.slint";
 import { VpsDialog, VpsUi } from "vps-dialog.slint";
@@ -8,7 +8,7 @@ export { VpsUi } from "vps-dialog.slint";
 import { JoinDialog } from "join-dialog.slint";
 import { NetworkDialog } from "network-dialog.slint";
 export { NetworkUi, Person } from "network.slint";
-import { Label, HintCard, ButtonFocus, Action, EditableTitle, CopyFeedback, ProgressRing, DialogTrigger, DialogFrame, DialogButton, DialogActions, DialogError } from "controls.slint";
+import { Label, HintCard, ButtonFocus, Action, EditableTitle, CopyFeedback, ProgressRing, DialogTrigger, DialogFrame, DialogButton, DialogActions, DialogError, IconTrigger } from "controls.slint";
 import { ButtonStyle } from "button-style.slint";
 import { TextField } from "text-field.slint";
 import { NetworkActions, RosterMenu, RosterMenuAction, RosterMenuTrigger } from "roster-menu.slint";
@@ -186,6 +186,17 @@ export component RoomWindow inherits Window {
     default-font-family: "Inter";
     in-out property <string> nickname;
     in-out property <bool> welcome-open;
+    private property <bool> version-tip-pending;
+    out property <bool> version-tip-visible: root.version-tip-pending && !root.welcome-open && !root.minimized
+        && UpdateUi.version != "" && !UpdateUi.dialog-open && !root.settings-open && !root.adding-network
+        && !root.creating-network && NetworkUi.modal == "" && !NetworkUi.joining && !root.ssh-prompt-open;
+    changed welcome-open => { if root.welcome-open { root.version-tip-pending = true; } }
+    public function dismiss-version-tip-at(x: float, y: float) {
+        if root.version-tip-visible && (x * 1px < version-tip.x || x * 1px >= version-tip.x + version-tip.width
+            || y * 1px < version-tip.y || y * 1px >= version-tip.y + version-tip.height) {
+            root.version-tip-pending = false;
+        }
+    }
     in-out property <bool> alias-saving;
     callback finish-welcome(string);
     callback rename-member(string, string);
@@ -308,7 +319,7 @@ export component RoomWindow inherits Window {
                     Label { text: "Uplink"; font-weight: 600; font-size: 16px; }
                 }
             }
-            UpdateHeader {}
+            update-header := UpdateHeader { history-invoked => { root.version-tip-pending = false; } }
             Rectangle { horizontal-stretch: 1; }
             HorizontalLayout { padding-top: 2px; padding-bottom: 2px; spacing: 3px;
             Action {
@@ -323,10 +334,10 @@ export component RoomWindow inherits Window {
                     root.open-server-upgrade(host, revision);
                 }
             }
-            Action { width: 30px; title-button: true; icon-only: true;
+            IconTrigger { width: 30px; title-button: true;
                 caption: @tr("Uplink settings");
-                filled: root.settings-open;
-                glyph-size: 18px; glyph: @image-url("../assets/icon/sliders.svg"); glyph-color: root.settings-open ? #bfec70 : #b9bdc3;
+                active: root.settings-open;
+                glyph-size: 18px; glyph: @image-url("../assets/icon/sliders.svg"); idle-glyph-color: #b9bdc3;
                 invoked => { NetworkUi.panel="";root.settings-open = !root.settings-open; root.error = ""; }
             }
             Action { width: 33px; title-button: true; caption: "−"; accessible-label: @tr("Minimize"); invoked => { root.minimized = true; } }
@@ -393,12 +404,26 @@ export component RoomWindow inherits Window {
                 }
             }
             }
-            Rectangle { height: 188px; border-radius: 8px; background: #202225;
+            Rectangle { height: 230px; border-radius: 8px; background: #202225;
                 VerticalLayout {
                     padding-top: 4px; padding-bottom: 4px;
                     Preference { icon: @image-url("../assets/icon/windows.svg"); title: @tr("Launch at sign-in"); description: @tr("Start in the tray when you sign in to Windows"); checked <=> root.autostart; toggle(value) => { root.set-preference("autostart", value); } }
                     Preference { icon: @image-url("../assets/icon/connect.svg"); title: @tr("Auto-connect"); description: @tr("Restore connections at startup"); checked <=> root.autoconnect; toggle(value) => { root.set-preference("autoconnect", value); } }
                     Preference { icon: @image-url("../assets/icon/cloud.svg"); title: @tr("Automatic updates"); description: UpdateUi.channel-available ? @tr("Download new versions in the background") : @tr("Update channel is not connected yet"); checked <=> root.autoupdate; toggle(value) => { root.set-preference("autoupdate", value); } }
+                    HorizontalLayout {
+                        height: 42px; padding-left: 14px; padding-right: 14px; spacing: 8px;
+                        Label {
+                            horizontal-stretch: 1; font-size: 12px; color: #a7abb2;
+                            text: UpdateUi.phase == UpdatePhase.current ? @tr("You’re up to date.")
+                                : UpdateUi.phase == UpdatePhase.updated ? @tr("Update installed") : "";
+                        }
+                        DialogButton {
+                            available: UpdateUi.channel-available && !UpdateUi.busy
+                                && UpdateUi.phase != UpdatePhase.loading && UpdateUi.phase != UpdatePhase.ready;
+                            caption: UpdateUi.phase == UpdatePhase.checking ? @tr("Checking for updates…") : @tr("Check for updates");
+                            invoked => { UpdateUi.check(); }
+                        }
+                    }
                 }
             }
             if root.error != "": Label { text: root.error; color: #e99087; height: 26px; }
@@ -606,6 +631,7 @@ export component RoomWindow inherits Window {
                             member-actions := Rectangle {
                                 width: 23px;
                                 RosterMenuTrigger {
+                                    active: roster-actions.is-open && root.roster-target.ip == member.ip && root.roster-target.node == member.node;
                                     caption: @tr("Member actions for {}", member.nick);
                                     invoked => {
                                         root.roster-target = member;
@@ -719,6 +745,17 @@ export component RoomWindow inherits Window {
     sent := CopyFeedback {
         property <int> serial: SshUi.receipt;
         changed serial => { self.show(true); }
+    }
+    version-tip := VersionHistoryHint {
+        visible: root.version-tip-visible;
+        x: clamp(update-header.version-center - 24px, 12px, root.width - self.width - 12px);
+        y: update-header.version-bottom;
+        anchor: update-header.version-center - self.x;
+    }
+    Timer {
+        running: root.version-tip-visible;
+        interval: 10000ms;
+        triggered => { root.version-tip-pending = false; }
     }
     if root.welcome-open: DialogFrame {
         card-width: 325px; title: @tr("Welcome to Uplink"); show-close: false;

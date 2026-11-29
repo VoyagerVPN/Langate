@@ -10,9 +10,11 @@ export global UpdateUi {
     in-out property <string> target;
     in-out property <int> target-server-revision;
     in-out property <[ReleaseNote]> notes;
+    in-out property <[ReleaseNote]> installed-notes;
     in-out property <string> notes-source;
     in-out property <int> percent;
     in-out property <bool> dialog-open;
+    in-out property <bool> history-open;
     in-out property <bool> channel-available;
     callback check();
     callback download();
@@ -54,9 +56,15 @@ export global UpdateUi {
         : cause == UpdateFailure.updater ? @tr("The background updater isn’t responding. Exit Uplink from the tray and open it again.")
         : @tr("Setup couldn’t complete the installation. Try again. If it still fails, share the Uplink update log with support.");
     out property <bool> retry-available: cause != UpdateFailure.client-start && cause != UpdateFailure.updater;
-    public function act() {
-        if phase == UpdatePhase.ready || failed { dialog-open = true; }
-        else if phase == UpdatePhase.found { download(); }
+    public function open-history() {
+        history-open = true;
+        dialog-open = true;
+    }
+    public function open-update() {
+        if readable || failed {
+            history-open = false;
+            dialog-open = true;
+        }
     }
 }
 
@@ -93,21 +101,22 @@ component Ring inherits Rectangle {
 
 export component UpdateHeader inherits HorizontalLayout {
     horizontal-stretch: 0; spacing: 2px;
+    out property <length> version-center: version.absolute-position.x + version.width / 2;
+    out property <length> version-bottom: version.absolute-position.y + version.height;
+    callback history-invoked();
     property <bool> simple: UpdateUi.phase == UpdatePhase.idle || UpdateUi.phase == UpdatePhase.current || UpdateUi.phase == UpdatePhase.updated;
     version := ButtonFocus {
         width: word.preferred-width; accessible-role: button;
-        accessible-label: UpdateUi.readable ? UpdateUi.title : UpdateUi.phase == UpdatePhase.current ? @tr("Up to date. Check again") :
-            UpdateUi.phase == UpdatePhase.updated ? @tr("Update installed. Check again") : @tr("Check for updates");
-        enabled: root.simple || UpdateUi.readable;
+        accessible-label: @tr("Version history");
+        enabled: UpdateUi.version != "";
         private property <bool> notes-open: UpdateUi.dialog-open;
         private property <bool> restore-focus;
         private property <bool> return-outline;
         function activate() {
-            if UpdateUi.readable {
-                self.restore-focus = true;
-                self.return-outline = self.show-focus;
-                UpdateUi.dialog-open = true;
-            } else if root.simple { UpdateUi.check(); }
+            self.restore-focus = true;
+            self.return-outline = self.show-focus;
+            UpdateUi.open-history();
+            root.history-invoked();
         }
         changed notes-open => {
             if !self.notes-open && self.restore-focus {
@@ -137,10 +146,31 @@ export component UpdateHeader inherits HorizontalLayout {
                 }
                 if UpdateUi.failed: Ring {}
                 dialog-open: UpdateUi.dialog-open;
-                open-dialog => { UpdateUi.act(); }
+                open-dialog => { UpdateUi.open-update(); }
             }
         }
     }
+}
+
+export component VersionHistoryHint inherits Rectangle {
+    in property <length> anchor;
+    private property <color> surface: #303338;
+    width: 260px;
+    height: card.height + 7px;
+    Path {
+        x: root.anchor - 7px; y: 0px; width: 14px; height: 8px;
+        viewbox-width: 14; viewbox-height: 8; fill: root.surface;
+        commands: "M0 8 L7 0 L14 8 Z";
+    }
+    card := Rectangle {
+        y: 7px; width: parent.width; height: content.preferred-height;
+        background: root.surface; border-radius: 6px;
+        content := VerticalLayout {
+            padding: 9px;
+            Label { text: @tr("Click the version number to see what changed in Uplink."); wrap: word-wrap; font-size: 12px; }
+        }
+    }
+    TouchArea {}
 }
 
 component ReleaseNotesDivider inherits Rectangle {
@@ -149,7 +179,8 @@ component ReleaseNotesDivider inherits Rectangle {
 }
 
 component ReleaseNotes inherits DialogScroll {
-    for note[index] in UpdateUi.notes: VerticalLayout {
+    in property <[ReleaseNote]> notes;
+    for note[index] in root.notes: VerticalLayout {
         if note.version-heading: VerticalLayout {
             spacing: 9px;
             if index > 0: ReleaseNotesDivider {}
@@ -173,19 +204,21 @@ component ReleaseNotes inherits DialogScroll {
 
 export component UpdateDialog inherits DialogFrame {
     private property <UpdatePhase> current-phase: UpdateUi.phase;
-    title: UpdateUi.readable ? @tr("What’s new") : UpdateUi.title;
+    private property <bool> showing-update: !UpdateUi.history-open && UpdateUi.readable;
+    title: UpdateUi.history-open ? @tr("Version history") : root.showing-update ? @tr("What’s new") : UpdateUi.title;
     init => { self.focus(); }
-    changed current-phase => { self.focus(); }
+    changed current-phase => { if !UpdateUi.history-open { self.focus(); } }
     dismiss => { UpdateUi.dialog-open = false; }
-    if !UpdateUi.readable: Label { text: UpdateUi.failed ? UpdateUi.failure-detail : UpdateUi.hint; wrap: word-wrap; color: #a7abb2; }
-    if UpdateUi.failed: DialogActions {
+    if UpdateUi.history-open: ReleaseNotes { notes: UpdateUi.installed-notes; }
+    if !UpdateUi.history-open && !root.showing-update: Label { text: UpdateUi.failed ? UpdateUi.failure-detail : UpdateUi.hint; wrap: word-wrap; color: #a7abb2; }
+    if !UpdateUi.history-open && UpdateUi.failed: DialogActions {
         DialogButton {
             primary: true;
             caption: UpdateUi.retry-available ? @tr("Try again") : @tr("Close");
             invoked => { if UpdateUi.retry-available { UpdateUi.check(); } else { UpdateUi.dialog-open = false; } }
         }
     }
-    if UpdateUi.readable && UpdateUi.version != "" && UpdateUi.target != "": VerticalLayout {
+    if root.showing-update && UpdateUi.version != "" && UpdateUi.target != "": VerticalLayout {
         spacing: 10px;
         VersionTransition {
             previous: @tr("Installed v{}", UpdateUi.version);
@@ -193,8 +226,8 @@ export component UpdateDialog inherits DialogFrame {
         }
         ReleaseNotesDivider {}
     }
-    if UpdateUi.readable: ReleaseNotes {}
-    if UpdateUi.readable: DialogActions {
+    if root.showing-update: ReleaseNotes { notes: UpdateUi.notes; }
+    if root.showing-update: DialogActions {
         DialogButton {
             primary: true;
             available: UpdateUi.phase == UpdatePhase.ready || UpdateUi.phase == UpdatePhase.found;
