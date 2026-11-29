@@ -14,6 +14,7 @@ export struct ServerUpdateNotice { server: string, network: string, name: string
 export global NoticesUi {
     in-out property <[SshNotice]> requests;
     in-out property <[SshNotice]> history;
+    in-out property <[string]> read-history;
     in-out property <bool> unread;
     in-out property <[ServerUpdateNotice]> server-updates;
     in-out property <bool> server-unread;
@@ -23,7 +24,7 @@ export global NoticesUi {
 
 component NoticeTab inherits Action {
     height: 26px;
-    borderless-focus: true;
+    flat: true;
     selected-label-color: #eff0f2;
     Rectangle {
         visible: root.selected;
@@ -38,7 +39,7 @@ export component NotificationBell inherits Rectangle {
     callback update-server(string, string, int);
     width: 30px;
     IconTrigger {
-        width: 30px; height: 30px; active: popup.is-open; focus-on-pointer: false;
+        width: 30px; height: 30px; active: popup.is-open;
         caption: @tr("Notifications"); glyph: @image-url("../assets/icon/bell.svg"); glyph-size: 18px;
         invoked => {
             root.history-open = false;
@@ -75,7 +76,7 @@ export component NotificationBell inherits Rectangle {
                         if !root.history-open && root.shows-update: RosterMenuAction {
                             width: parent.width;
                             caption: UpdateUi.phase == UpdatePhase.ready ? @tr("Install and restart") : @tr("Update available {}", UpdateUi.target);
-                            glyph: UpdateUi.client-update-icon; glyph-color: #bfec70;
+                            glyph: UpdateUi.client-update-icon; glyph-size: 18px; glyph-color: #bfec70;
                             invoked => { popup.close(); UpdateUi.open-update(); }
                             Image { x: parent.width - 19px; width: 14px; height: 14px; source: @image-url("../assets/icon/chevron-right.svg"); }
                         }
@@ -85,7 +86,7 @@ export component NotificationBell inherits Rectangle {
                             caption: @tr("Server update · {}", update.name);
                             available: !UpdateUi.blocks-server-update;
                             disabled-hint: UpdateUi.server-update-hint;
-                            glyph: @image-url("../assets/icon/server-update-available.svg");
+                            glyph: @image-url("../assets/icon/server-update-available.svg"); glyph-size: 16px;
                             glyph-color: UpdateUi.blocks-server-update ? #a7abb2 : #bfec70;
                             invoked => { root.update-server(update.network, update.server, update.revision); popup.close(); }
                             Image { x: parent.width - 19px; width: 14px; height: 14px; source: @image-url("../assets/icon/chevron-right.svg"); }

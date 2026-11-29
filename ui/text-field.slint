@@ -97,10 +97,7 @@ export component TextField inherits Rectangle {
         accessible-role: button;
         accessible-label: @tr("Clear link");
         accessible-action-default => { editor.text = ""; editor.focus(); }
-        Text {
-            text: "×"; color: #a7abb2; font-size: 16px;
-            vertical-alignment: center; horizontal-alignment: center;
-        }
+        Image { width: 16px; height: 16px; source: @image-url("../assets/icon/close.svg"); colorize: #a7abb2; }
         clear-touch := TouchArea { mouse-cursor: pointer; clicked => { editor.text = ""; editor.focus(); } }
     }
 }

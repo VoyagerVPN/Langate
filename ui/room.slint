@@ -14,16 +14,16 @@ import { TextField } from "text-field.slint";
 import { NetworkActions, RosterMenu, RosterMenuAction, RosterMenuTrigger } from "roster-menu.slint";
 import { NotificationBell } from "notifications.slint";
 export { NoticesUi, SshNotice, ServerUpdateNotice } from "notifications.slint";
-import { SshUi, SshRequestDialog } from "ssh-request.slint";
+import { SshUi, SshRequestDialog, SshAccessHint } from "ssh-request.slint";
 export { SshUi } from "ssh-request.slint";
-import { ListView } from "std-widgets.slint";
+import { ListView, Palette } from "std-widgets.slint";
 import "../assets/fonts/Inter-Regular.ttf";
 import "../assets/fonts/Inter-SemiBold.ttf";
 
 export struct SavedRoom { availability: string, name: string, initials: string, url: string, server: string, avatar:image, has-avatar:bool }
 export struct LanguageChoice { code: string, name: string }
 export struct PingReading { bars: int, ms: int }
-export struct Member { nick: string, ip: string, node: string, creator: bool, admin: bool, own: bool, ping: PingReading, ssh-incoming: bool, ssh-outgoing: bool, ssh-inbound-access: bool, ssh-outbound-access: bool }
+export struct Member { nick: string, ip: string, node: string, creator: bool, admin: bool, own: bool, ping: PingReading, ssh-incoming: bool, ssh-outgoing: bool, ssh-inbound-access: bool, ssh-outbound-access: bool, ssh-inbound-until: duration, ssh-outbound-until: duration }
 
 component PingIndicator inherits Rectangle {
     in property <PingReading> reading;
@@ -64,8 +64,7 @@ component SortHeading inherits ButtonFocus {
     }
     Rectangle {
         border-radius: 5px;
-        background: root.show-focus && !touch.has-hover ? ButtonStyle.hover-background : transparent;
-        border-width: 1px; border-color: root.show-focus ? #8c929a : transparent;
+        background: root.show-focus ? ButtonStyle.keyboard-focus-background : transparent;
     }
     Label {
         x: 0px; width: parent.width; height: parent.height; horizontal-alignment: left;
@@ -93,18 +92,17 @@ component CopyAddress inherits Rectangle {
     accessible-label: description;
     accessible-action-default => { root.perform-copy(); }
     in property <length> max-span: 10000px;
-    width: min(max-span, address.preferred-width + 16px);
+    width: min(max-span, address.preferred-width + copy-icon.width + 4px);
     height: 24px;
     border-radius: 5px;
-    background: transparent;
-    border-width: 1px; border-color: keys.show-focus ? #8c929a : transparent;
+    background: keys.show-focus ? ButtonStyle.keyboard-focus-background : transparent;
     address := Label {
-        x: 0px; width: root.width - 16px; height: root.height;
+        x: 0px; width: root.width - copy-icon.width - 4px; height: root.height;
         text: root.ip; font-size: 11px; color: touch.has-hover ? #eff0f2 : #c7cad0; horizontal-alignment: left;
     }
-    Image {
+    copy-icon := Image {
         x: address.width + 4px; y: (root.height - self.height) / 2;
-        width: 12px; height: 12px; visible: receipt.active || touch.has-hover || keys.show-focus;
+        width: 15px; height: 15px; visible: receipt.active || touch.has-hover || keys.show-focus;
         source: receipt.active ? (receipt.success ? @image-url("../assets/icon/check.svg") : @image-url("../assets/icon/copy-error.svg")) : @image-url("../assets/icon/copy.svg");
     }
     keys := ButtonFocus { key-pressed(event) => { if event.text == Key.Return || event.text == " " { root.perform-copy(); return accept; } return reject; } }
@@ -159,8 +157,9 @@ component Preference inherits Rectangle {
                 }
                 Rectangle {
                     border-radius: 6px; border-width: 1px;
-                    background: root.checked ? (hit.has-hover ? #cdef90 : #bfec70) : (hit.has-hover ? #454950 : #35383e);
-                    border-color: control.show-focus ? #eff0f2 : (root.checked ? self.background : #585d64);
+                    background: root.checked ? (control.show-focus ? ButtonStyle.keyboard-focus-primary : hit.has-hover ? #cdef90 : #bfec70)
+                        : control.show-focus ? ButtonStyle.keyboard-focus-background : hit.has-hover ? #454950 : #35383e;
+                    border-color: root.checked ? self.background : #585d64;
                     Rectangle {
                         x: root.checked ? 20px : 4px; y: 4px; width: 16px; height: 16px;
                         border-radius: 3px; background: root.checked ? #263317 : #c1c5cc;
@@ -178,6 +177,8 @@ component Preference inherits Rectangle {
 }
 
 export component RoomWindow inherits Window {
+    // Стандартная подложка Slint видна по краям пользовательских подсказок.
+    init => { Palette.color-scheme = ColorScheme.dark; }
     title: "Uplink"; no-frame: true;
     icon: @image-url("../assets/icon/uplink.png");
     min-width: 388px; max-width: 388px;
@@ -323,7 +324,7 @@ export component RoomWindow inherits Window {
             Rectangle { horizontal-stretch: 1; }
             HorizontalLayout { padding-top: 2px; padding-bottom: 2px; spacing: 3px;
             Action {
-                width: 30px; title-button: true; icon-only: true; glyph-size: 16px;
+                width: 30px; icon-only: true;
                 caption: root.status-text + (root.power-on ? ". " + @tr("Turn off Uplink") : ". " + @tr("Turn on Uplink"));
                 glyph: @image-url("../assets/icon/power.svg"); glyph-color: root.status-color;
                 invoked => { root.change-option("power", !root.power-on); }
@@ -334,14 +335,14 @@ export component RoomWindow inherits Window {
                     root.open-server-upgrade(host, revision);
                 }
             }
-            IconTrigger { width: 30px; title-button: true;
+            IconTrigger { width: 30px;
                 caption: @tr("Uplink settings");
                 active: root.settings-open;
                 glyph-size: 18px; glyph: @image-url("../assets/icon/sliders.svg"); idle-glyph-color: #b9bdc3;
                 invoked => { NetworkUi.panel="";root.settings-open = !root.settings-open; root.error = ""; }
             }
-            Action { width: 33px; title-button: true; caption: "−"; accessible-label: @tr("Minimize"); invoked => { root.minimized = true; } }
-            Action { width: 33px; title-button: true; caption: "×"; accessible-label: @tr("Close to tray"); invoked => { root.dismiss(); } }
+            Action { width: 33px; icon-only: true; show-tooltip: false; caption: @tr("Minimize"); glyph: @image-url("../assets/icon/minimize.svg"); invoked => { root.minimized = true; } }
+            Action { width: 33px; icon-only: true; show-tooltip: false; caption: @tr("Close to tray"); glyph: @image-url("../assets/icon/close.svg"); invoked => { root.dismiss(); } }
             }
         }
         if NetworkUi.panel!="": NetworkPage {editing<=>root.editing-room;}
@@ -351,7 +352,7 @@ export component RoomWindow inherits Window {
                 height: 32px; spacing: 6px;
                 Action {
                     width: 30px; icon-only: true; caption: @tr("Back");
-                    glyph: @image-url("../assets/icon/back.svg"); glyph-size: 20px;
+                    glyph: @image-url("../assets/icon/back.svg"); glyph-size: 18px;
                     invoked => { root.settings-open = false; root.error = ""; }
                 }
                 Label { text: @tr("Settings"); font-size: 21px; font-weight: 600; }
@@ -388,7 +389,7 @@ export component RoomWindow inherits Window {
                         }
                         Action {
                             y: (parent.height - self.height) / 2; width: parent.width;
-                            filled: true; borderless-focus: true; caption: root.language-name; caption-inset: 12px;
+                            filled: true; flat: true; caption: root.language-name; caption-inset: 12px;
                             accessible-label: @tr("Language") + ": " + root.language-name;
                             invoked => {
                                 root.language-left = self.absolute-position.x;
@@ -404,24 +405,34 @@ export component RoomWindow inherits Window {
                 }
             }
             }
-            Rectangle { height: 230px; border-radius: 8px; background: #202225;
+            Rectangle { height: 188px; border-radius: 8px; background: #202225;
                 VerticalLayout {
                     padding-top: 4px; padding-bottom: 4px;
                     Preference { icon: @image-url("../assets/icon/windows.svg"); title: @tr("Launch at sign-in"); description: @tr("Start in the tray when you sign in to Windows"); checked <=> root.autostart; toggle(value) => { root.set-preference("autostart", value); } }
                     Preference { icon: @image-url("../assets/icon/connect.svg"); title: @tr("Auto-connect"); description: @tr("Restore connections at startup"); checked <=> root.autoconnect; toggle(value) => { root.set-preference("autoconnect", value); } }
                     Preference { icon: @image-url("../assets/icon/cloud.svg"); title: @tr("Automatic updates"); description: UpdateUi.channel-available ? @tr("Download new versions in the background") : @tr("Update channel is not connected yet"); checked <=> root.autoupdate; toggle(value) => { root.set-preference("autoupdate", value); } }
-                    HorizontalLayout {
-                        height: 42px; padding-left: 14px; padding-right: 14px; spacing: 8px;
+                }
+            }
+            update-check := Rectangle {
+                height: update-check-content.preferred-height;
+                border-radius: 8px; background: #202225;
+                property <string> status: UpdateUi.phase == UpdatePhase.current ? @tr("You’re up to date.")
+                    : UpdateUi.phase == UpdatePhase.updated ? @tr("Update installed") : "";
+                update-check-content := VerticalLayout {
+                    x: 0px; y: 0px;
+                    padding: 4px; padding-bottom: update-check.status == "" ? 4px : 9px;
+                    Action {
+                        width: update-check.width - 8px; align-start: true;
+                        available: UpdateUi.channel-available && !UpdateUi.busy
+                            && UpdateUi.phase != UpdatePhase.loading && UpdateUi.phase != UpdatePhase.ready;
+                        caption: UpdateUi.phase == UpdatePhase.checking ? @tr("Checking for updates…") : @tr("Check for updates");
+                        invoked => { UpdateUi.check(); }
+                    }
+                    if update-check.status != "": HorizontalLayout {
+                        padding-left: 10px; padding-right: 10px;
                         Label {
-                            horizontal-stretch: 1; font-size: 12px; color: #a7abb2;
-                            text: UpdateUi.phase == UpdatePhase.current ? @tr("You’re up to date.")
-                                : UpdateUi.phase == UpdatePhase.updated ? @tr("Update installed") : "";
-                        }
-                        DialogButton {
-                            available: UpdateUi.channel-available && !UpdateUi.busy
-                                && UpdateUi.phase != UpdatePhase.loading && UpdateUi.phase != UpdatePhase.ready;
-                            caption: UpdateUi.phase == UpdatePhase.checking ? @tr("Checking for updates…") : @tr("Check for updates");
-                            invoked => { UpdateUi.check(); }
+                            text: update-check.status; font-size: 12px; color: #a7abb2;
+                            wrap: word-wrap; overflow: clip;
                         }
                     }
                 }
@@ -443,10 +454,7 @@ export component RoomWindow inherits Window {
                     if event.text == Key.Return || event.text == " " { self.activate(); return accept; }
                     return reject;
                 }
-                Rectangle {
-                    border-radius: 6px; border-width: 1px;
-                    border-color: reconnect.show-focus ? #62676d : transparent;
-                }
+                if reconnect.show-focus: Rectangle { border-radius: 6px; background: ButtonStyle.keyboard-focus-background; }
                 Image {
                     x: (parent.width - self.width) / 2; y: 6px; width: 76px; height: 76px;
                     source: @image-url("../assets/icon/unplugged.svg");
@@ -478,7 +486,7 @@ export component RoomWindow inherits Window {
             vertical-stretch: 0; spacing: 8px; padding-top: 10px;
             Label { height: 28px; text: @tr("My networks"); font-size: 16px; font-weight: 600; }
             HorizontalLayout { alignment: start;
-                DialogTrigger { leading-icon: true; glyph: @image-url("../assets/icon/add-network.svg");
+                DialogTrigger { leading-icon: true; glyph-size: 18px; glyph: @image-url("../assets/icon/add-network.svg");
                     caption: @tr("Join network"); dialog-open: root.adding-network || root.creating-network;
                     open-dialog => { root.open-join(); } }
             }
@@ -491,7 +499,7 @@ export component RoomWindow inherits Window {
                 width: 34px;
                 rail-list := ListView {
                     x: 0px; y: 4px; width: 34px; height: min(rail.height - 35px, root.rooms.length * 40px);
-                    for network in root.rooms: ButtonFocus {
+                    for network in root.rooms: rail-button := ButtonFocus {
                         height: 40px;
                         property <string> status: root.network-status(network.server, network.availability);
                         accessible-role: button; accessible-label: network.name + (self.status == "" ? "" : " · " + root.availability-text(self.status));
@@ -503,12 +511,13 @@ export component RoomWindow inherits Window {
                         Rectangle {
                             x: 1px; y: 1px; width: 32px; height: 32px; border-radius: 7px;
                             background: network.server == "coop.example" ? #262d32 : network.server == "arena.example" ? #302b27 : network.server == "pine.example" ? #282e29 : network.server == "night.example" ? #2b2930 : #272b2d;
-                            border-width: parent.show-focus ? 2px : 1px;
-                            border-color: network.url == root.invite-url ? #bfec70 : parent.show-focus ? #a7abb2 : transparent;
+                            border-width: 1px;
+                            border-color: network.url == root.invite-url ? #bfec70 : transparent;
                             opacity: parent.status == "" || parent.status == "updating" ? 1 : 0.65;
                             clip:true;
                             if network.has-avatar: Image{x:1px;y:1px;width:30px;height:30px;source:network.avatar;image-fit:cover;}
                             if !network.has-avatar: Label { text: network.initials; font-size: 11px; font-weight: 600; color: network.server == "coop.example" ? #bccbd6 : network.server == "arena.example" ? #d4c7b7 : network.server == "pine.example" ? #bdcdb9 : network.server == "night.example" ? #cac2d5 : #c4c9ca; horizontal-alignment: center; }
+                            if rail-button.show-focus: Rectangle { border-radius: 7px; background: #eff0f246; }
                         }
                         TouchArea {
                             x: 0px; y: 0px; width: 34px; height: 34px; mouse-cursor: pointer;
@@ -591,9 +600,17 @@ export component RoomWindow inherits Window {
                                     x: participant.width + (member.creator || member.admin ? 20px : 2px);
                                     width: 19px; height: 24px; icon-only: true; glyph-size: 15px;
                                     caption: @tr("Review SSH request");
+                                    show-tooltip: !participant-cell.ssh-granted;
                                     glyph: @image-url("../assets/icon/terminal.svg");
                                     glyph-color: participant-cell.ssh-granted ? #bfec70 : transparent;
                                     invoked => { root.ssh-member("review", member.ip); }
+                                    if participant-cell.ssh-granted: Tooltip {
+                                        SshAccessHint {
+                                            status: @tr("Review SSH request");
+                                            inbound-until: member.ssh-inbound-until;
+                                            outbound-until: member.ssh-outbound-until;
+                                        }
+                                    }
                                 }
                                 if participant-cell.ssh-visible && !member.ssh-incoming: Image {
                                     x: participant.width + (member.creator || member.admin ? 22px : 4px);
@@ -602,7 +619,14 @@ export component RoomWindow inherits Window {
                                     accessible-role: image;
                                     accessible-label: participant-cell.ssh-status;
                                     colorize: participant-cell.ssh-granted ? #bfec70 : transparent;
-                                    Tooltip { HintCard { message: participant-cell.ssh-status; } }
+                                    Tooltip {
+                                        SshAccessHint {
+                                            status: participant-cell.ssh-status;
+                                            inbound-until: member.ssh-inbound-until;
+                                            outbound-until: member.ssh-outbound-until;
+                                            both-directions: member.ssh-inbound-access && member.ssh-outbound-access;
+                                        }
+                                    }
                                 }
                             }
                             Rectangle { width: 64px;
@@ -662,10 +686,10 @@ export component RoomWindow inherits Window {
                 x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
                 for language in root.languages: Action {
                     width: parent.width; caption: language.name; caption-inset: 8px;
-                    borderless-focus: true; selected: language.code == root.language-code;
+                    flat: true; selected: language.code == root.language-code;
                     if self.selected: Image {
                         x: parent.width - 22px; y: (parent.height - self.height) / 2;
-                        width: 14px; height: 14px; source: @image-url("../assets/icon/check.svg");
+                        width: 15px; height: 15px; source: @image-url("../assets/icon/check.svg");
                     }
                     invoked => { root.change-language(language.code); root.language-open = false; }
                 }

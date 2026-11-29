@@ -108,6 +108,73 @@ impl Platform for TestDesktop {
 }
 
 #[test]
+fn a_timed_ssh_badge_counts_down_while_its_tooltip_is_open() {
+    const EPOCH: i64 = 2_500_000_000_000;
+    let surface = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let time_ms = Rc::new(Cell::new(10));
+    platform::set_platform(Box::new(TestDesktop {
+        surface: surface.clone(),
+        time_ms: time_ms.clone(),
+    })).unwrap();
+    let ui = RoomWindow::new().unwrap();
+    slint::select_bundled_translation("ru").unwrap();
+    ui.set_joined(true);
+    ui.set_room_name("После работы".into());
+    ui.global::<UpdateUi>().set_version("0.3.7".into());
+    let clock = time_ms.clone();
+    ui.global::<SshUi>().on_clock(move || EPOCH + clock.get() as i64);
+    let member = |until| Member {
+        nick: "Mira".into(),
+        ip: "192.0.2.10".into(),
+        ssh_outbound_access: true,
+        ssh_outbound_until: until,
+        ..Default::default()
+    };
+    ui.set_members(slint::ModelRc::from([member(EPOCH + 901_500)]));
+    ui.show().unwrap();
+    surface.set_size(PhysicalSize::new(388, 540));
+    let render = |now| {
+        time_ms.set(now);
+        platform::update_timers_and_animations();
+        let mut pixels = vec![Rgb8Pixel::default(); 388 * 540];
+        surface.request_redraw();
+        surface.draw_if_needed(|renderer| { renderer.render(&mut pixels, 388); });
+        pixels
+    };
+    let initial = render(10);
+    ui.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(96., 140.),
+    });
+    let first = render(1500);
+    let next = render(2500);
+    assert!(first != initial, "Hovering over the SSH icon shows its tooltip");
+    assert!(first != next, "The remaining time changes without moving the pointer");
+    if let Some(out) = std::env::var_os("UPLINK_SETTINGS_QA_OUTPUT") {
+        let path = std::path::Path::new(&out).join("ssh-time-remaining.png");
+        let bytes: Vec<_> = next.iter().flat_map(|p| [p.r,p.g,p.b]).collect();
+        image::save_buffer(path, &bytes, 388, 540, image::ColorType::Rgb8).unwrap();
+    }
+    for (left, top) in [(96, 148), (248, 148), (96, 184), (248, 184)] {
+        for y in top..top + 6 {
+            for x in left..left + 6 {
+                let pixel = next[y * 388 + x];
+                assert!(pixel.r <= 73 && pixel.g <= 78 && pixel.b <= 84,
+                    "The rounded corner is no brighter than the tooltip border at {x},{y}: {pixel:?}");
+            }
+        }
+    }
+    ui.window().dispatch_event(WindowEvent::PointerExited);
+    ui.set_members(slint::ModelRc::from([member(0)]));
+    let without_hover = render(3000);
+    ui.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(96., 140.),
+    });
+    let without_expiry = render(4500);
+    assert!(without_expiry != without_hover, "The unlimited grant still shows its status");
+    assert!(without_expiry == render(5500), "The unlimited grant has no countdown");
+}
+
+#[test]
 fn hovering_server_signal_displays_and_dismisses_custom_tooltip() {
     let surface = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     let time_ms = Rc::new(Cell::new(10));
@@ -608,6 +675,10 @@ fn title_bar_power_reflects_health_and_can_turn_the_client_back_on() {
                 }),
             "Цвет кнопки {color:?}"
         );
+        assert!(!(10..42).any(|y| (198..235).any(|x| {
+            let p = pixels[y * 388 + x];
+            (p.r, p.g, p.b) == (140, 146, 154)
+        })), "Кнопка питания не получает рамку после клика мышью");
     };
     let click = |x, y| {
         let button = PointerEventButton::Left;
@@ -761,6 +832,7 @@ fn room_buttons_show_background_only_while_hovered() {
     });
     assert!(ui.get_settings_open());
     let settings = render();
+    assert!(!header(&settings).contains(&(140, 146, 154)), "После клика у настроек нет рамки");
     assert!(
         header(&settings).contains(&(191, 236, 112)),
         "Открытый раздел подсвечен"
@@ -778,9 +850,9 @@ fn room_buttons_show_background_only_while_hovered() {
     assert!(
         (9..43).any(|y| (302..336).any(|x| {
             let p = keyboard[y * 388 + x];
-            (p.r, p.g, p.b) == (140, 146, 154)
+            (p.r, p.g, p.b) == (75, 81, 91)
         })),
-        "Tab показывает контур следующей кнопки"
+        "Tab подсвечивает следующую кнопку цветом"
     );
     let back = LogicalPosition::new(35., 77.);
     ui.window().dispatch_event(WindowEvent::PointerPressed {

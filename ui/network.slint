@@ -1,4 +1,5 @@
 import { Label, ButtonFocus, Action, EditableTitle, HintCard, DialogTrigger } from "controls.slint";
+import { ButtonStyle } from "button-style.slint";
 import { TextField } from "text-field.slint";
 import { ListView } from "std-widgets.slint";
 import { UpdateUi } from "update.slint";
@@ -87,8 +88,7 @@ export component Tab inherits ButtonFocus {
     height:28px; min-width:0px; preferred-width:0px; horizontal-stretch:1;
     accessible-role:button; accessible-label:title; accessible-action-default=>{root.choose();}
     key-pressed(e)=>{if e.text==Key.Return || e.text==Key.Space {root.choose();return accept;}return reject;}
-    Rectangle {border-radius:6px;background:root.selected?#282e25:hit.has-hover?#383b40:transparent;
-        border-width:root.show-focus?1px:0px;border-color:#8c929a;
+    Rectangle {border-radius:6px;background:root.show-focus?ButtonStyle.keyboard-focus-background:root.selected?#282e25:hit.has-hover?ButtonStyle.hover-background:transparent;
         Label {text:root.title;font-size:12px;color:root.selected?#bfec70:#a7abb2;horizontal-alignment:center;}
     }
     hit:=TouchArea{mouse-cursor:pointer;clicked=>{root.focus-from-pointer();root.choose();}}
@@ -104,7 +104,9 @@ component MethodRow inherits HorizontalLayout {
         width:40px;height:24px;accessible-role:checkbox;accessible-label:root.title;accessible-checked:root.on;
         accessible-action-default=>{NetworkUi.action(root.code,"");}
         key-pressed(e)=>{if e.text==Key.Space || e.text==Key.Return {NetworkUi.action(root.code,"");return accept;}return reject;}
-        Rectangle {border-radius:5px;background:root.on?#bfec70:#34373b;border-width:1px;border-color:toggle.show-focus?#dedfe1:root.on?#bfec70:#575b60;
+        Rectangle {border-radius:5px;
+            background:root.on?(toggle.show-focus?ButtonStyle.keyboard-focus-primary:#bfec70):toggle.show-focus?ButtonStyle.keyboard-focus-background:#34373b;
+            border-width:1px;border-color:root.on?self.background:#575b60;
             Rectangle{x:root.on?20px:4px;width:16px;height:16px;border-radius:3px;background:root.on?#253416:#c0c4ca;}
         }
         TouchArea{mouse-cursor:pointer;clicked=>{toggle.focus-from-pointer();NetworkUi.action(root.code,"");}}
@@ -130,10 +132,10 @@ component RosterRow inherits HorizontalLayout {
         Action {
             width:28px;height:28px;icon-only:true;glyph:@image-url("../assets/icon/more.svg");caption:@tr("More actions");
             private property <bool> owns-confirmation: NetworkUi.target == root.person.ip && (NetworkUi.modal == "transfer" || NetworkUi.modal == "remove");
-            private property <bool> return-outline;
+            private property <bool> return-indicator;
             changed owns-confirmation => {
-                if self.owns-confirmation { self.return-outline = NetworkUi.confirmation-focus-visible; }
-                else { self.focus-default(self.return-outline); }
+                if self.owns-confirmation { self.return-indicator = NetworkUi.confirmation-focus-visible; }
+                else { self.focus-default(self.return-indicator); }
             }
             invoked => { menu.show(); }
         }
@@ -161,16 +163,16 @@ export component AvatarTile inherits ButtonFocus {
     in property <bool> empty-placeholder;
     private property <bool> editor-open: NetworkUi.modal == "crop";
     private property <bool> restore-focus;
-    private property <bool> return-outline;
+    private property <bool> return-indicator;
     function pick() {
-        root.return-outline = root.show-focus;
+        root.return-indicator = root.show-focus;
         NetworkUi.action("pick", "");
         root.restore-focus = root.editor-open;
     }
     changed editor-open => {
         if !root.editor-open && root.restore-focus {
             root.restore-focus = false;
-            if root.return-outline { root.focus(); }
+            if root.return-indicator { root.focus(); }
             else { root.focus-from-pointer(); }
         }
     }
@@ -182,7 +184,7 @@ export component AvatarTile inherits ButtonFocus {
     key-pressed(e)=>{if e.text==Key.Return || e.text==Key.Space {root.pick();return accept;}return reject;}
     Rectangle {y:0px;height:64px;border-radius:14px;clip:true;background:#2d3526;
         if !root.empty-placeholder && !NetworkUi.has-avatar: Label{text:NetworkUi.initials;font-size:22px;font-weight:600;color:#bfec70;horizontal-alignment:center;}
-        if root.empty-placeholder && !NetworkUi.has-avatar: Image{width:20px;height:20px;source:@image-url("../assets/icon/add-network.svg");}
+        if root.empty-placeholder && !NetworkUi.has-avatar: Image{width:18px;height:18px;source:@image-url("../assets/icon/add-network.svg");}
         if NetworkUi.has-avatar: Image{width:parent.width;height:parent.height;source:NetworkUi.avatar;image-fit:cover;}
         if NetworkUi.dragging-file: Rectangle{background:#10121480;border-radius:14px;Label{text:"+";color:#bfec70;font-size:28px;horizontal-alignment:center;}}
     }
@@ -231,7 +233,7 @@ export component NetworkPage inherits VerticalLayout {
                         changed revision => { pass.text = self.saved; self.revealed = false; }
                         changed saved => { pass.text = self.saved; self.revealed = false; }
                         pass:=TextField{text:NetworkUi.password;secret:!parent.revealed;trailing:26px;field-name:@tr("Network password");submit(s)=>{if save-password.available { save-password.invoked(); }}}
-                        Action{x:parent.width - 30px;width:28px;height:28px;glyph:parent.revealed?@image-url("../assets/icon/eye-off.svg"):@image-url("../assets/icon/eye.svg");icon-only:true;borderless-focus:true;caption:parent.revealed?@tr("Hide password"):@tr("Show password");invoked=>{parent.revealed=!parent.revealed;}}
+                        Action{x:parent.width - 30px;width:28px;height:28px;glyph:parent.revealed?@image-url("../assets/icon/eye-off.svg"):@image-url("../assets/icon/eye.svg");icon-only:true;flat:true;caption:parent.revealed?@tr("Hide password"):@tr("Show password");invoked=>{parent.revealed=!parent.revealed;}}
                     }
                     save-password:=Action{caption:@tr("Save");available:!NetworkUi.saving && pass.text!="" && pass.text!=NetworkUi.password;filled:true;invoked=>{NetworkUi.action("password",pass.text);}}
                 }

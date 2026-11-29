@@ -1,4 +1,4 @@
-import { Action, DialogActions, DialogButton, DialogError, DialogFrame, Label } from "controls.slint";
+import { Action, DialogActions, DialogButton, DialogError, DialogFrame, HintCard, Label } from "controls.slint";
 import { RosterMenuAction } from "roster-menu.slint";
 
 export global SshUi {
@@ -15,6 +15,48 @@ export global SshUi {
     in-out property <int> receipt;
     callback decide(string);
     callback approve(bool, int);
+    callback clock() -> duration;
+}
+
+export component SshAccessHint inherits HintCard {
+    in property <string> status;
+    in property <duration> inbound-until;
+    in property <duration> outbound-until;
+    in property <bool> both-directions;
+    private property <duration> now;
+
+    init => { root.refresh-clock(); }
+    changed inbound-until => { root.refresh-clock(); }
+    changed outbound-until => { root.refresh-clock(); }
+    function refresh-clock() {
+        if root.inbound-until > 0ms || root.outbound-until > 0ms {
+            root.now = SshUi.clock();
+        }
+    }
+    function two-digits(value: int) -> string {
+        return (value < 10 ? "0" : "") + value;
+    }
+    function time-left(deadline: duration) -> string {
+        if deadline <= root.now { return @tr("SSH access expired"); }
+        let seconds: int = ceil((deadline - root.now) / 1s);
+        let hours: int = floor(seconds / 3600);
+        let minutes: int = mod(floor(seconds / 60), 60);
+        let time = (hours > 0 ? hours + ":" : "") + root.two-digits(minutes) + ":" + root.two-digits(mod(seconds, 60));
+        return @tr("{} remaining", time);
+    }
+    function expiry-line(deadline: duration, inbound: bool) -> string {
+        if deadline <= 0ms { return ""; }
+        let remaining = root.time-left(deadline);
+        return "\n" + (root.both-directions
+            ? (inbound ? @tr("To your PC · {}", remaining) : @tr("To the member’s PC · {}", remaining))
+            : remaining);
+    }
+    message: root.status + root.expiry-line(root.inbound-until, true) + root.expiry-line(root.outbound-until, false);
+    Timer {
+        running: root.inbound-until > root.now || root.outbound-until > root.now;
+        interval: 1s;
+        triggered => { root.refresh-clock(); }
+    }
 }
 
 export component SshRequestDialog inherits DialogFrame {
@@ -50,7 +92,7 @@ export component SshRequestDialog inherits DialogFrame {
             }
         }
         Action {
-            width: 40px; height: 24px; icon-only: true; borderless-focus: true;
+            width: 40px; height: 24px; icon-only: true; flat: true;
             caption: @tr("Administrator"); accessible-role: switch;
             accessible-checkable: true; accessible-checked: root.administrator;
             available: !SshUi.working;
@@ -81,7 +123,7 @@ export component SshRequestDialog inherits DialogFrame {
                         for item[index] in root.choices: Action {
                             width: parent.width; height: 30px; align-start: true; caption: item;
                             selected: index == root.choice;
-                            if self.selected: Image { x: parent.width - 20px; width: 13px; height: 13px; source: @image-url("../assets/icon/check.svg"); }
+                            if self.selected: Image { x: parent.width - 21px; width: 15px; height: 15px; source: @image-url("../assets/icon/check.svg"); }
                             invoked => { root.choice = index; durations.close(); }
                         }
                     }

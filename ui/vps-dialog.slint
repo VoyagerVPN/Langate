@@ -46,7 +46,7 @@ component Field inherits VerticalLayout {
     spacing: 3px;
     Label {text:root.title; font-weight:600;}
     input := TextField {clearable:root.clearable;field-name:root.title;hint:root.hint;secret:root.secret;trailing:root.eye?26px:0px;submit(s)=>{root.accept();}
-        if root.eye:Action {x:parent.width - 29px;y:2px;width:26px;height:28px;title-button:true;icon-only:true;glyph:root.secret?@image-url("../assets/icon/eye.svg"):@image-url("../assets/icon/eye-off.svg");
+        if root.eye:Action {x:parent.width - 29px;y:2px;width:26px;height:28px;icon-only:true;glyph:root.secret?@image-url("../assets/icon/eye.svg"):@image-url("../assets/icon/eye-off.svg");
             accessible-label:root.secret?@tr("Show password"):@tr("Hide password");invoked=>{root.toggle-eye();}}
     }
     if root.show-error: FieldError {text:root.error;}

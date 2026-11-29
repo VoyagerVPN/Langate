@@ -48,13 +48,8 @@ pub(super) fn refresh(ui: &RoomWindow, rooms: &[settings::Room]) {
     }
     requests.sort_by_key(|(time, _)| std::cmp::Reverse(*time));
     history.sort_by_key(|(time, _)| std::cmp::Reverse(*time));
-    let known: HashSet<_> = notices.get_history().iter().map(|event| event.id).collect();
-    let actionable: HashSet<_> = notices.get_requests().iter().map(|request| request.id).collect();
-    if history.iter().any(|(_, event)| !known.contains(&event.id))
-        || requests.iter().any(|(_, request)| !actionable.contains(&request.id))
-    {
-        notices.set_unread(true);
-    }
+    let known: HashSet<_> = notices.get_read_history().iter().collect();
+    notices.set_unread(history.iter().any(|(_, event)| !known.contains(&event.id)));
     let pending: Vec<_> = requests.into_iter().map(|(_, request)| request).collect();
     let ssh = ui.global::<SshUi>();
     if !ssh.get_active_id().is_empty() && !pending.iter().any(|event| event.id == ssh.get_active_id()) {
@@ -88,11 +83,29 @@ fn inspect(ui: &RoomWindow, path: &Path, reference: &str) -> io::Result<()> {
 }
 
 pub(super) fn bind(ui: &RoomWindow, path: &Rc<PathBuf>) {
+    ui.global::<SshUi>().on_clock(|| chrono::Utc::now().timestamp_millis());
     let shown = Rc::new(RefCell::new(HashSet::new()));
     let notices = ui.global::<NoticesUi>();
+    let read_model = |ids: std::collections::BTreeSet<String>| {
+        ModelRc::new(VecModel::from(ids.into_iter().map(slint::SharedString::from).collect::<Vec<_>>()))
+    };
+    notices.set_read_history(read_model(settings::read_ssh_notices(path).unwrap_or_default()));
     let weak = ui.as_weak();
+    let prefs = path.clone();
     notices.on_read(move || {
-        if let Some(ui) = weak.upgrade() { ui.global::<NoticesUi>().set_unread(false); }
+        let Some(ui) = weak.upgrade() else { return };
+        let notices = ui.global::<NoticesUi>();
+        if notices.get_unread() {
+            let history = notices.get_history();
+            let ids = history.iter().map(|event| event.id.to_string());
+            match settings::mark_ssh_notices_read(&prefs, ids) {
+                Ok(read) => {
+                    notices.set_read_history(read_model(read));
+                    notices.set_unread(false);
+                }
+                Err(error) => show_error(&ui, error),
+            }
+        }
     });
     let weak = ui.as_weak();
     let prefs = path.clone();

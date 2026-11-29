@@ -13,9 +13,7 @@ component IconChoice inherits Rectangle {
     callback invoked();
     height: 34px;
     border-radius: 6px;
-    background: touch.has-hover || keys.show-focus ? ButtonStyle.hover-background : root.selected ? #282f22 : transparent;
-    border-width: keys.show-focus ? 1px : 0px;
-    border-color: #8c929a;
+    background: keys.show-focus ? ButtonStyle.keyboard-focus-background : touch.has-hover ? ButtonStyle.hover-background : root.selected ? #282f22 : transparent;
     accessible-role: radio-button;
     accessible-label: root.caption;
     accessible-checkable: true;

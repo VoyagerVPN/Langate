@@ -14,6 +14,7 @@ pub use network::{
     rename_network_member,
 };
 use std::{
+    collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -822,6 +823,29 @@ pub fn save_language(path: &Path, code: &str) -> io::Result<()> {
         ));
     }
     write_field(path, "language", code)
+}
+
+fn read_ssh_notice_ids(prefs: &Value) -> BTreeSet<String> {
+    prefs["read_ssh_notices"].as_array().into_iter().flatten()
+        .filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+pub fn read_ssh_notices(path: &Path) -> io::Result<BTreeSet<String>> {
+    Ok(read_ssh_notice_ids(&read_raw(path)?))
+}
+
+pub fn mark_ssh_notices_read(
+    path: &Path,
+    ids: impl IntoIterator<Item = String>,
+) -> io::Result<BTreeSet<String>> {
+    let mut read = BTreeSet::new();
+    update(path, |prefs| {
+        read = read_ssh_notice_ids(prefs);
+        read.extend(ids);
+        prefs["read_ssh_notices"] = serde_json::to_value(&read)?;
+        Ok(())
+    })?;
+    Ok(read)
 }
 
 fn write_field(path: &Path, key: &str, text: &str) -> io::Result<()> {

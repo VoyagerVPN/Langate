@@ -1,5 +1,4 @@
 import { Label, Action } from "controls.slint";
-import { CheckBox } from "std-widgets.slint";
 import "../assets/fonts/Inter-Regular.ttf";
 import "../assets/fonts/Inter-SemiBold.ttf";
 
@@ -33,7 +32,7 @@ export component SetupWindow inherits Window {
                     Label { text: "Uplink"; font-size: 16px; font-weight: 600; }
                 }
             }
-            Action { width: 30px; title-button: true; caption: "×"; accessible-label: @tr("Close"); available: !root.busy; invoked => {root.dismiss();} }
+            Action { width: 30px; icon-only: true; show-tooltip: false; caption: @tr("Close"); glyph: @image-url("../assets/icon/close.svg"); available: !root.busy; invoked => {root.dismiss();} }
         }
         VerticalLayout {
             spacing: 4px;
@@ -44,8 +43,20 @@ export component SetupWindow inherits Window {
                 text: root.confirm-close ? @tr("Uplink is running. Close it to continue.") : root.removing ? 
                     (root.purge ? @tr("Local data removed.") : @tr("Your networks, settings and SSH keys were kept.")) : @tr("Version {}", root.version); }
         }
-        if root.removing && !root.done && !root.confirm-close && root.failure == "": VerticalLayout { spacing: 2px; alignment: center;
-            CheckBox { text: @tr("Delete data, saved networks and SSH keys"); checked <=> root.purge; enabled: !root.busy; }
+        if root.removing && !root.done && !root.confirm-close && root.failure == "": Action {
+            horizontal-stretch: 1; flat: true; caption-inset: 31px;
+            caption: @tr("Delete data, saved networks and SSH keys"); available: !root.busy;
+            accessible-role: checkbox; accessible-checkable: true; accessible-checked: root.purge;
+            invoked => { root.purge = !root.purge; }
+            Rectangle {
+                x: 8px; width: 16px; height: 16px; border-radius: 4px; border-width: 1px;
+                border-color: root.purge ? #bfec70 : #686e76;
+                background: root.purge ? #bfec70 : transparent;
+                if root.purge: Image {
+                    width: 15px; height: 15px; colorize: #263415;
+                    source: @image-url("../assets/icon/check.svg");
+                }
+            }
         }
         if root.failure != "" || (!root.removing && !root.confirm-close): Rectangle { border-radius: 8px; background: #202225;
             HorizontalLayout { padding-left: 12px; padding-right: 8px; spacing: 6px;

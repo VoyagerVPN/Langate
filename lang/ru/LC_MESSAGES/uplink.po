@@ -1125,6 +1125,18 @@ msgstr "Запрос на SSH-доступ отменён · {}"
 msgid "SSH access granted"
 msgstr "SSH-доступ открыт"
 
+msgid "{} remaining"
+msgstr "Осталось {}"
+
+msgid "SSH access expired"
+msgstr "Срок SSH-доступа истёк"
+
+msgid "To your PC · {}"
+msgstr "К вашему ПК · {}"
+
+msgid "To the member’s PC · {}"
+msgstr "К ПК участника · {}"
+
 msgid "SSH access granted · {}"
 msgstr "SSH-доступ открыт · {}"
 

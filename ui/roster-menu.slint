@@ -4,7 +4,7 @@ import { UpdateUi } from "update.slint";
 
 export component RosterMenuTrigger inherits IconTrigger {
     width: 24px; height: 26px;
-    borderless-focus: true; focus-on-pointer: false; glyph-size: 16px;
+    flat: true; glyph-size: 16px;
     glyph: @image-url("../assets/icon/more.svg");
 }
 
@@ -41,7 +41,6 @@ export component RosterMenuAction inherits Action {
     align-start: true;
     hover-background: #303338;
     border-radius: 4px;
-    border-width: root.keyboard-focus-visible ? 1px : 0px;
     accessible-label: root.caption + (!root.available && root.disabled-hint != "" ? ". " + root.disabled-hint : "");
     if !root.available && root.disabled-hint != "": Rectangle {
         TouchArea { mouse-cursor: help; }
@@ -117,6 +116,7 @@ export component NetworkActions inherits Rectangle {
         }
         if NetworkUi.live && NetworkUi.owner: RosterMenuAction {
             width: menu.action-width;
+            glyph-size: 16px;
             caption: NetworkUi.server-revision > 0 ? @tr("Update server · v{}", NetworkUi.server-revision) : @tr("Update server");
             glyph: NetworkUi.server-update-available ? @image-url("../assets/icon/server-update-available.svg")
                 : @image-url("../assets/icon/server-update-install.svg");

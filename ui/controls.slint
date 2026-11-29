@@ -37,7 +37,11 @@ export component ButtonFocus inherits FocusScope {
         self.focus();
         self.pointer-focused = true;
     }
-    changed has-focus => { if !self.has-focus { self.pointer-focused = false; } }
+    focus-lost(reason) => {
+        if reason != FocusReason.window-activation && reason != FocusReason.popup-activation {
+            self.pointer-focused = false;
+        }
+    }
 }
 
 export component Action inherits Rectangle {
@@ -51,36 +55,36 @@ export component Action inherits Rectangle {
     in property <length> caption-inset: 0px;
     in property <bool> filled;
     in property <color> hover-background: ButtonStyle.hover-background;
-    in property <bool> borderless-focus;
-    in property <bool> focus-on-pointer: true;
+    in property <bool> flat;
     in property <bool> selected;
     in property <color> selected-label-color: #bfec70;
-    in property <bool> title-button;
     in property <bool> icon-only;
+    in property <bool> show-tooltip: true;
     in property <image> glyph;
-    in property <length> glyph-size: 16px;
+    in property <length> glyph-size: leading-icon ? 15px : 16px;
     in property <color> glyph-color: transparent;
     callback invoked();
     out property <bool> keyboard-focus-visible: keys.show-focus;
-    public function focus-default(show-outline: bool) {
-        if show-outline { keys.focus(); }
+    public function focus-default(show-indicator: bool) {
+        if show-indicator { keys.focus(); }
         else { keys.focus-from-pointer(); }
     }
     accessible-role: button;
     accessible-label: caption;
     accessible-action-default => {if root.available{root.invoked();}}
-    width: word.preferred-width + 22px + (leading-icon?20px:0px);
+    width: word.preferred-width + 22px + (leading-icon ? root.glyph-size + 5px : 0px);
     horizontal-stretch: 0;
     height: 30px;
     border-radius: 6px;
-    background: primary && danger ? (touch.has-hover ? #ff9a91 : #ed8178) : primary?(touch.has-hover?#cef685:#bfec70):borderless-focus?transparent:touch.has-hover ? root.hover-background : (filled ? #25272b : transparent);
-    border-width: borderless-focus ? 0px : 1px;
-    border-color: keys.show-focus ? #8c929a : transparent;
+    background: primary && danger ? (keys.show-focus ? #ffb2a9 : touch.has-hover ? #ff9a91 : #ed8178)
+        : primary ? (keys.show-focus ? ButtonStyle.keyboard-focus-primary : touch.has-hover ? #cef685 : #bfec70)
+        : keys.show-focus ? ButtonStyle.keyboard-focus-background
+        : flat ? transparent : touch.has-hover ? root.hover-background : filled ? #25272b : transparent;
     in property <bool> leading-icon;
     in property <bool> primary;
     in property <bool> danger;
     in property <bool> align-start;
-    if leading-icon:Image{x:root.align-start?8px:10px;width:15px;height:15px;source:root.glyph;colorize:root.primary?#263415:root.glyph-color!=transparent?root.glyph-color:root.danger?#f2a099:#c8cdd3;}
+    if leading-icon:Image{x:root.align-start?8px:10px;width:root.glyph-size;height:root.glyph-size;source:root.glyph;colorize:root.primary?#263415:root.glyph-color!=transparent?root.glyph-color:root.danger?#f2a099:#c8cdd3;}
     in property <angle> glyph-rotation;
     if icon-only: Image { width: root.glyph-size; height: root.glyph-size; image-fit: contain; source: root.glyph; transform-rotation: root.glyph-rotation; opacity: touch.pressed ? 0.7 : 1; colorize: root.glyph-color; }
     word := Label {
@@ -89,9 +93,9 @@ export component Action inherits Rectangle {
         width: root.width - self.x - (root.caption-inset > 0px ? 26px : 0px);
         horizontal-alignment: root.caption-inset > 0px || root.align-start ? left : center;
         color: root.danger && root.primary ? #341010 : root.danger?#f2a099:root.primary?#263415:touch.has-hover?#ffffff:root.selected?root.selected-label-color:#e1e3e6;
-        font-size: root.title-button ? 19px : 12px;
+        font-size: 12px;
     }
-    if icon-only && !root.hide-tip: Tooltip { HintCard { message: root.caption; } }
+    if icon-only && root.show-tooltip && !root.hide-tip: Tooltip { HintCard { message: root.caption; } }
     keys := ButtonFocus {
         enabled:root.available;
         key-pressed(event) => { if event.text == Key.Return || event.text == " " { root.invoked(); return accept; } return reject; }
@@ -99,7 +103,7 @@ export component Action inherits Rectangle {
     touch := TouchArea {
         enabled:root.available;
         mouse-cursor: pointer;
-        pointer-event(event) => { if root.focus-on-pointer && event.kind == PointerEventKind.down && event.button == PointerEventButton.left { keys.focus-from-pointer(); } }
+        pointer-event(event) => { if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { keys.focus-from-pointer(); } }
         clicked => {root.hide-tip=true;root.invoked();}
     }
 }
@@ -146,10 +150,7 @@ export component EditableTitle inherits Rectangle {
                 if event.text == Key.Return || event.text == " " { root.begin-edit(); return accept; }
                 return reject;
             }
-            if pencil.show-focus: Rectangle {
-                border-radius: 6px; border-width: 1px; border-color: #8c929a;
-                background: pencil-hover.has-hover ? transparent : ButtonStyle.hover-background;
-            }
+            if pencil.show-focus: Rectangle { border-radius: 6px; background: ButtonStyle.keyboard-focus-background; }
             Image {
                 visible: root.show-pencil || name-hover.has-hover || pencil-hover.has-hover || pencil.show-focus;
                 x: root.settings-control ? parent.width - 23px : (parent.width - self.width) / 2;
@@ -198,7 +199,7 @@ export component DialogFrame inherits FocusScope {
                 height: root.eyebrow == "" ? 28px : 41px;
                 spacing: 6px;
                 if root.show-back: Action {
-                    width: 26px; height: 28px; icon-only: true;
+                    width: 26px; height: 28px; icon-only: true; glyph-size: 18px;
                     caption: @tr("Back"); glyph: @image-url("../assets/icon/back.svg");
                     invoked => { root.back(); }
                 }
@@ -207,8 +208,8 @@ export component DialogFrame inherits FocusScope {
                     Label { text: root.title; font-size: 19px; font-weight: 600; }
                 }
                 if root.show-close: Action {
-                    width: 28px; height: 28px; caption: "×"; title-button: true;
-                    accessible-label: @tr("Close");
+                    width: 28px; height: 28px; icon-only: true; show-tooltip: false;
+                    caption: @tr("Close"); glyph: @image-url("../assets/icon/close.svg");
                     invoked => { root.dismiss(); }
                 }
             }
@@ -236,16 +237,16 @@ export component DialogTrigger inherits Action {
     in property <bool> dialog-open;
     callback open-dialog();
     private property <bool> restore-focus;
-    private property <bool> return-outline;
+    private property <bool> return-indicator;
     invoked => {
-        root.return-outline = root.keyboard-focus-visible;
+        root.return-indicator = root.keyboard-focus-visible;
         root.open-dialog();
         root.restore-focus = root.dialog-open;
     }
     changed dialog-open => {
         if !root.dialog-open && root.restore-focus {
             root.restore-focus = false;
-            root.focus-default(root.return-outline);
+            root.focus-default(root.return-indicator);
         }
     }
 }
@@ -269,9 +270,6 @@ export component DialogScroll inherits Rectangle {
             }
             return reject;
         }
-    }
-    if keys.has-focus: Rectangle {
-        border-radius: 4px; border-width: 1px; border-color: #8c929a;
     }
     view := Flickable {
         x: 0; width: parent.width - (root.reserve-gutter ? 16px : 0px); height: parent.height;
@@ -302,7 +300,7 @@ export component DialogScroll inherits Rectangle {
             width: 4px; height: clamp(track.height * (view.height / view.content-height), 24px, track.height);
             y: track.travel * clamp(-view.content-y / max(1px, root.overflow), 0, 1);
             border-radius: 2px;
-            background: track.pressed ? #bfec70 : track.has-hover ? #949aa2 : #686e76;
+            background: track.pressed || keys.has-focus ? #bfec70 : track.has-hover ? #949aa2 : #686e76;
         }
     }
 }

@@ -75,7 +75,7 @@ fn members(
         .into_iter()
         .map(|p| {
             let peer = live.and_then(|live| live.rows.iter().find(|row| row.ip == p.ip));
-            let (ssh_incoming, ssh_outgoing, ssh_inbound_access, ssh_outbound_access) = live
+            let (ssh_incoming, ssh_outgoing, ssh_inbound_access, ssh_outbound_access, ssh_inbound_until, ssh_outbound_until) = live
                 .zip(peer)
                 .filter(|(live, peer)| peer.node != live.node)
                 .map(|(live, peer)| {
@@ -83,11 +83,20 @@ fn members(
                         .find(|r| r.requester == peer.node && r.recipient == live.node);
                     let outgoing = live.ssh_requests.iter()
                         .find(|r| r.requester == live.node && r.recipient == peer.node);
+                    let inbound = incoming.filter(|r| r.state == "granted");
+                    let outbound = outgoing.filter(|r| r.state == "granted");
+                    let deadline = |request: Option<&uplink::transport::SshRequest>| {
+                        request.and_then(|r| r.grant.as_ref())
+                            .and_then(|grant| grant.expires_at)
+                            .map_or(0, |seconds| seconds.max(0).saturating_mul(1000))
+                    };
                     (
                         incoming.is_some_and(|r| r.state == "pending"),
                         outgoing.is_some_and(|r| r.state == "pending"),
-                        incoming.is_some_and(|r| r.state == "granted"),
-                        outgoing.is_some_and(|r| r.state == "granted"),
+                        inbound.is_some(),
+                        outbound.is_some(),
+                        deadline(inbound),
+                        deadline(outbound),
                     )
                 })
                 .unwrap_or_default();
@@ -103,6 +112,8 @@ fn members(
                 ssh_outgoing,
                 ssh_inbound_access,
                 ssh_outbound_access,
+                ssh_inbound_until,
+                ssh_outbound_until,
             }
         })
         .collect::<Vec<_>>();
@@ -746,6 +757,43 @@ mod tests {
         sync("qa.example", "available", revision);
         assert!(!vps_ui.get_waiting_for_network());
         assert!(vps_ui.get_updating_host().is_empty());
+    }
+
+    #[test]
+    fn reading_ssh_history_survives_reopening_the_window() {
+        slint::platform::set_platform(Box::new(Screen)).unwrap();
+        let prefs = tempfile::tempdir().unwrap();
+        let file = Rc::new(prefs.path().join("prefs.json"));
+        let url = "uplink://qa.example/networks/ab";
+        let history = serde_json::json!({
+            "id":"request-a","requester":"bob","recipient":"alice","state":"granted","occurred_at":42
+        });
+        let live = serde_json::json!({
+            "host":"qa.example","id":"ab","node":"alice","name":"Network","session":"fixture",
+            "ssh_history":[history]
+        });
+        std::fs::write(&*file, serde_json::json!({"rooms":[url],"live":{url:live}}).to_string()).unwrap();
+        {
+            let ui = RoomWindow::new().unwrap();
+            ssh_window::bind(&ui, &file);
+            ssh_window::refresh(&ui, &settings::rooms(&file).unwrap());
+            let notices = ui.global::<NoticesUi>();
+            assert!(notices.get_unread(), "A new event marks the bell");
+            notices.invoke_read();
+            assert!(!notices.get_unread());
+        }
+        let ui = RoomWindow::new().unwrap();
+        ssh_window::bind(&ui, &file);
+        let mut rooms = settings::rooms(&file).unwrap();
+        ssh_window::refresh(&ui, &rooms);
+        let notices = ui.global::<NoticesUi>();
+        assert!(!notices.get_unread(), "A read event stays read after restarting the window");
+        let live = rooms[0].live.as_mut().unwrap();
+        let mut event = live.ssh_history[0].clone();
+        event.state = "revoked".into();
+        live.ssh_history.push(event);
+        ssh_window::refresh(&ui, &rooms);
+        assert!(notices.get_unread(), "A new outcome for a read request still marks the bell");
     }
 
     #[test]

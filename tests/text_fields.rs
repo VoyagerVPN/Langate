@@ -480,6 +480,34 @@ fn an_incoming_ssh_request_does_not_block_a_request_in_the_other_direction() {
 }
 
 #[test]
+fn focusing_the_notification_history_never_outlines_the_scroll_area() {
+    let (ui, surface) = open();
+    ui.global::<UpdateUi>().set_version(env!("CARGO_PKG_VERSION").into());
+    let notices = ui.global::<NoticesUi>();
+    notices.set_history(slint::ModelRc::new(slint::VecModel::from((1..=10)
+        .map(|n| SshNotice { caption: format!("Member {n}").into(), outcome: "granted".into(), ..Default::default() })
+        .collect::<Vec<_>>())));
+    click(&ui, 252., 25.);
+    click(&ui, 178., 95.);
+    key(&ui, Key::Tab);
+    let render = || {
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 388 * 540];
+        surface.request_redraw();
+        surface.draw_if_needed(|renderer| { renderer.render(&mut pixels, 388); });
+        pixels
+    };
+    let top = render();
+    capture_settings_qa(&surface, "notifications-history.png");
+    key(&ui, Key::DownArrow);
+    let pixels = render();
+    assert!(top != pixels, "The focused notification history still scrolls with the keyboard");
+    assert!(!(110..380).any(|y| (67..366).filter(|&x| {
+        let p = pixels[y * 388 + x];
+        (p.r, p.g, p.b) == (140, 146, 154)
+    }).count() > 180), "The history pane has no focus frame");
+}
+
+#[test]
 fn opening_notifications_preserves_the_bell_dot_while_an_ssh_request_is_pending() {
     let (ui, surface) = open();
     ui.set_joined(true);
@@ -557,7 +585,7 @@ fn transferring_from_more_requires_confirmation_and_targets_the_selected_member(
     click(&ui, 270., 247.);
     assert_eq!(net.get_modal(), "transfer");
     assert_eq!(net.get_target(), "192.0.2.10");
-    assert_eq!(count_color(&surface, (140, 146, 154)), 0, "Mouse opening leaves Cancel without a focus outline");
+    assert_eq!(count_color(&surface, (75, 81, 91)), 0, "Открытие мышью не подсвечивает «Отмена»");
     key(&ui, Key::Return);
     assert!(net.get_modal().is_empty(), "Enter activates Cancel by default");
     assert!(called.borrow().is_empty());
@@ -565,10 +593,46 @@ fn transferring_from_more_requires_confirmation_and_targets_the_selected_member(
     click(&ui, 270., 247.);
     assert_eq!(net.get_modal(), "transfer", "Enter opens the participant menu again");
     key(&ui, Key::Tab);
-    assert!(count_color(&surface, (140, 146, 154)) > 0, "Tab shows the keyboard focus");
+    assert_eq!(count_color(&surface, (140, 146, 154)), 0, "Tab не добавляет рамку");
+    assert!(count_color(&surface, (255, 178, 169)) > 0, "Tab подсвечивает «Передать» цветом");
     key(&ui, Key::Escape);
     assert!(net.get_modal().is_empty());
     assert!(called.borrow().is_empty());
+}
+
+#[test]
+fn the_uninstaller_uses_the_same_frame_free_keyboard_focus() {
+    let surface = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    platform::set_platform(Box::new(Desktop(surface.clone()))).unwrap();
+    let ui = SetupWindow::new().unwrap();
+    ui.set_removing(true);
+    ui.show().unwrap();
+    surface.set_size(PhysicalSize::new(388, 252));
+    let window = ui.window();
+    window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+    let key = |key: Key| {
+        window.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    };
+    key(Key::Tab);
+    key(Key::Tab);
+    key(Key::Space);
+    assert!(ui.get_purge(), "Пробел переключает флажок удаления данных");
+
+    let mut pixels = vec![slint::Rgb8Pixel::default(); 388 * 252];
+    surface.request_redraw();
+    surface.draw_if_needed(|renderer| {
+        renderer.render(&mut pixels, 388);
+    });
+    let row = pixels.chunks(388).position(|row| {
+        row.iter().filter(|p| (p.r, p.g, p.b) == (75, 81, 91)).count() > 200
+    }).expect("Фокус флажка подсвечивает строку цветом");
+    let position = LogicalPosition::new(48., row as f32 + 4.);
+    let button = PointerEventButton::Left;
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert!(!ui.get_purge(), "Клик по флажку снимает отметку");
+    assert_eq!(count_color(&surface, (75, 81, 91)), 0, "Клик убирает клавиатурную подсветку");
 }
 
 #[test]
@@ -713,14 +777,45 @@ fn version_opens_release_notes_without_starting_download() {
 }
 
 #[test]
+fn release_history_scrolls_by_keyboard_without_a_focus_frame() {
+    let (ui, surface) = open();
+    let update = ui.global::<UpdateUi>();
+    let version = env!("CARGO_PKG_VERSION");
+    update.set_version(version.into());
+    update.set_installed_notes(slint::ModelRc::new(slint::VecModel::from(update_notes::parse(
+        &uplink::updates::installed_notes(version),
+    ))));
+
+    click(&ui, 120., 29.);
+    assert!(update.get_dialog_open() && update.get_history_open());
+    for _ in 0..2 {
+        key(&ui, Key::Tab);
+    }
+    assert_eq!(count_color(&surface, (140, 146, 154)), 0, "Рамка вокруг истории версий");
+    assert!(count_color(&surface, (191, 236, 112)) > 0, "Полоса прокрутки подсвечена при фокусе");
+
+    let render = || {
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 388 * 540];
+        surface.request_redraw();
+        surface.draw_if_needed(|renderer| { renderer.render(&mut pixels, 388); });
+        pixels
+    };
+    let top = render();
+    key(&ui, Key::DownArrow);
+    assert!(top != render(), "Стрелка вниз прокручивает историю");
+    capture_settings_qa(&surface, "version-history-keyboard.png");
+}
+
+#[test]
 fn completing_welcome_points_to_the_history_and_manual_checks_live_in_settings() {
     let (ui, surface) = open();
     slint::select_bundled_translation("ru").unwrap();
     let update = ui.global::<UpdateUi>();
-    update.set_version("0.3.6".into());
+    let version = env!("CARGO_PKG_VERSION");
+    update.set_version(version.into());
     update.set_channel_available(true);
     update.set_installed_notes(slint::ModelRc::new(slint::VecModel::from(update_notes::parse(
-        &uplink::updates::installed_notes("0.3.6"),
+        &uplink::updates::installed_notes(version),
     ))));
     let checks = Rc::new(RefCell::new(0));
     let invoke_check = checks.clone();
@@ -757,6 +852,7 @@ fn completing_welcome_points_to_the_history_and_manual_checks_live_in_settings()
     assert_eq!(*checks.borrow(), 0);
     click(&ui, 284., 25.);
     assert!(ui.get_settings_open());
+    update.set_phase(UpdatePhase::Current);
     capture_settings_qa(&surface, "manual-update-settings.png");
     click(&ui, 304., 402.);
     assert_eq!(*checks.borrow(), 1, "Settings invokes the manual check");
@@ -801,6 +897,62 @@ fn open_popovers_color_their_trigger_and_clear_it_on_an_outside_click() {
         })), "A mouse-dismissed popup leaves no focus outline");
         if x == 252 { capture_settings_qa(&surface, "notifications-dismissed.png"); }
     }
+}
+
+#[test]
+fn switching_window_buttons_never_draws_a_focus_frame() {
+    let (ui, surface) = open();
+    ui.global::<UpdateUi>().set_version(env!("CARGO_PKG_VERSION").into());
+
+    let has_color = |columns: std::ops::Range<usize>, color| {
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 388 * 540];
+        surface.request_redraw();
+        surface.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, 388);
+        });
+        (9..43).any(|y| columns.clone().any(|x| {
+            let p = pixels[y * 388 + x];
+            (p.r, p.g, p.b) == color
+        }))
+    };
+    let reactivate = || {
+        for active in [false, true] {
+            ui.window().dispatch_event(WindowEvent::WindowActiveChanged(active));
+            platform::update_timers_and_animations();
+        }
+    };
+
+    let no_frame = |button| assert!(!has_color(199..375, (140, 146, 154)), "{button}: видна рамка фокуса");
+    let focus_fill = (75, 81, 91);
+    for (button, x) in [
+        ("Свернуть", 320.),
+        ("Питание", 219.),
+        ("Настройки", 285.),
+    ] {
+        click(&ui, x, 25.);
+        no_frame(button);
+        reactivate();
+        ui.window().dispatch_event(WindowEvent::PointerExited);
+        no_frame(button);
+        assert!(!has_color(199..375, focus_fill), "{button}: видна клавиатурная подсветка после клика мышью");
+        if x == 320. {
+            capture_settings_qa(&surface, "minimize-restored.png");
+        }
+    }
+
+    key(&ui, Key::Tab);
+    no_frame("Tab на кнопку «Свернуть»");
+    assert!(has_color(302..336, focus_fill), "Tab подсвечивает кнопку «Свернуть» цветом");
+    reactivate();
+    no_frame("Возврат клавиатурного фокуса");
+    assert!(has_color(302..336, focus_fill), "Клавиатурная подсветка сохраняется при восстановлении окна");
+    capture_settings_qa(&surface, "minimize-keyboard.png");
+
+    click(&ui, 252., 25.);
+    click(&ui, 12., 450.);
+    ui.window().dispatch_event(WindowEvent::PointerExited);
+    no_frame("Переключение с клавиатуры на колокольчик мышью");
+    assert!(!has_color(199..375, focus_fill), "Закрытие уведомлений не возвращает подсветку предыдущей кнопки");
 }
 
 #[test]

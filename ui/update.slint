@@ -111,17 +111,17 @@ export component UpdateHeader inherits HorizontalLayout {
         enabled: UpdateUi.version != "";
         private property <bool> notes-open: UpdateUi.dialog-open;
         private property <bool> restore-focus;
-        private property <bool> return-outline;
+        private property <bool> return-indicator;
         function activate() {
             self.restore-focus = true;
-            self.return-outline = self.show-focus;
+            self.return-indicator = self.show-focus;
             UpdateUi.open-history();
             root.history-invoked();
         }
         changed notes-open => {
             if !self.notes-open && self.restore-focus {
                 self.restore-focus = false;
-                if self.return-outline { self.focus(); }
+                if self.return-indicator { self.focus(); }
                 else { self.focus-from-pointer(); }
             }
         }
