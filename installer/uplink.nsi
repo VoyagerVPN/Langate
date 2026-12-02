@@ -3,6 +3,7 @@ RequestExecutionLevel user
 !include LogicLib.nsh
 !include x64.nsh
 !include FileFunc.nsh
+!include WinMessages.nsh
 Name "Uplink"
 OutFile "${OUTPUT}"
 Icon "..\assets\icon\uplink.ico"
@@ -277,6 +278,7 @@ machineResult:
         !insertmacro setupEvent "client_location" "failed" "exit=$1"
     ${Else}
         !insertmacro setupEvent "client_location" "ok" "exit=0"
+        SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=200
     ${EndIf}
 clientDone:
     SetErrorLevel $1
@@ -317,6 +319,8 @@ Section
     ${EndIf}
     !insertmacro regularDirectory "${BASE}\networks" failed
     !insertmacro regularDirectory "$packageRoot" failed
+    !insertmacro regularDirectory "${BASE}\bin" failed
+    !insertmacro regularDirectory "${BASE}\bin\uplinkctl.exe" failed
     !insertmacro regularDirectory "$packageRoot\packages" failed
     !insertmacro regularDirectory "$INSTDIR" failed
     !insertmacro regularDirectory "$INSTDIR\openssh" failed
@@ -343,6 +347,7 @@ Section
     !insertmacro checkFile "$INSTDIR\uplink.exe"
     !insertmacro checkFile "$INSTDIR\uplink-window.exe"
     !insertmacro checkFile "$INSTDIR\uplinkctl.exe"
+    !insertmacro checkFile "${BASE}\bin\uplinkctl.exe"
     StrCpy $setupStage "machine_files"
     ClearErrors
     SetOutPath "$INSTDIR"
@@ -379,6 +384,10 @@ Section
         Quit
     ${EndIf}
     StrCpy $setupStage "machine_registration"
+    SetOutPath "${BASE}\bin"
+    File "/oname=uplinkctl.exe" "${BIN}\uplinkctl-launcher.exe"
+    SetOutPath "$INSTDIR"
+    IfErrors failed
     CreateShortCut "$SMPROGRAMS\${PRODUCT}.lnk" "$INSTDIR\uplink.exe"
     WriteRegStr HKLM "${PROTO}" "" "URL:Uplink Invitation"
     WriteRegStr HKLM "${PROTO}" "URL Protocol" ""
@@ -424,6 +433,7 @@ Function un.userCleanup
     SetErrorLevel 28
     Quit
     File "/oname=cleanup-user.ps1" "cleanup-user.ps1"
+    SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=200
     nsExec::ExecToStack '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\cleanup-user.ps1" "${PRODUCT}" $userPurge'
     Pop $0
     Pop $2
@@ -610,8 +620,13 @@ Section Uninstall
     StrCmp $0 0 +3
     SetErrorLevel 28
     Quit
+    !insertmacro regularDirectory "${BASE}\bin" cliUnsafe
+    !insertmacro regularDirectory "${BASE}\bin\uplinkctl.exe" cliUnsafe
     StrCpy $1 "check"
     Call un.roots
+    Delete "${BASE}\bin\uplinkctl.exe"
+    IfFileExists "${BASE}\bin\uplinkctl.exe" cliLocked 0
+    RMDir "${BASE}\bin"
     StrCpy $1 "remove"
     Call un.roots
     RMDir "${BASE}\networks"
@@ -626,4 +641,11 @@ Section Uninstall
     StrCmp $machineOnly 1 +2
     Call un.userCleanup
     SetErrorLevel 0
+    Goto unDone
+cliLocked:
+    SetErrorLevel 22
+    Quit
+cliUnsafe:
+    SetErrorLevel 2
+unDone:
 SectionEnd

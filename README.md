@@ -30,6 +30,8 @@ The network menu shows the server version. Owners also see **Server update** in 
 
 ## Check peer SSH from the CLI
 
+After installing Uplink, open a new Windows terminal and run `uplinkctl --help` from any folder. The installer adds the command to your user PATH.
+
 `uplinkctl members` lists the selected network's participants. Pass a member's IPv4 address to check SSH access granted to this PC:
 
 ```powershell
@@ -46,18 +48,15 @@ You can ask an agent to find a friend's game or get a folder to a friend's PC by
 
 The Windows package embeds the English [agent skill](skills/uplink/SKILL.md) in `uplinkctl.exe`. The CLI uses the installed client's profile. The skill requires no MCP endpoint or additional service.
 
-From PowerShell, resolve the CLI in the registered installation and inspect the bundled skill:
+In a new PowerShell window:
 
 ```powershell
-$dir = Get-ItemPropertyValue 'HKCU:\Software\Uplink\Installer' InstallLocation -ErrorAction SilentlyContinue
-if (!$dir) { $dir = Get-ItemPropertyValue 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Uplink' InstallLocation }
-$ctl = Join-Path $dir 'uplinkctl.exe'
-& $ctl --help
-& $ctl skill show
-& $ctl skill status
+uplinkctl --help
+uplinkctl skill show
+uplinkctl skill status
 ```
 
-Run `& $ctl skill install` to opt in. By default this writes `skills/uplink/SKILL.md` under the active Codex home, or `~/.codex` when `CODEX_HOME` is unset. To use another agent's skill directory, pass `--skills-dir ABSOLUTE_PATH` to `skill install` or `skill status`. Installation is repeatable and preserves an existing edited skill. If the running agent caches skill discovery, open a new session. Until the default skill is present, successful CLI responses include an optional `agent_skill` hint.
+Run `uplinkctl skill install` to opt in. By default this writes `skills/uplink/SKILL.md` under the active Codex home, or `~/.codex` when `CODEX_HOME` is unset. To use another agent's skill directory, pass `--skills-dir ABSOLUTE_PATH` to `skill install` or `skill status`. Installation is repeatable and preserves an existing edited skill. If the running agent caches skill discovery, open a new session. Until the default skill is present, successful CLI responses include an optional `agent_skill` hint.
 
 To find a recipient, run `member find Elder`. Show the matching nickname, network and IP to the user before acting. Commands such as `ssh check ROOM MEMBER` use the returned identifiers. For network access, `join --stdin` accepts one UTF-8 JSON object with either an `invite` string or the strings `server`, `login` (the network name) and `password`. Use the joining person's local client and pass secrets through private input. Verify the selected network with `rooms`.
 

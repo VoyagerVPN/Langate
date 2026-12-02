@@ -35,6 +35,42 @@ function Package-Marker([string]$Path) {
 function Remove-Empty([string]$Path) {
     if ([IO.Directory]::Exists($Path) -and !(Get-ChildItem -LiteralPath $Path -Force)) {[IO.Directory]::Delete($Path)}
 }
+function Update-CliPath {
+    $bin=Join-Path $env:ProgramFiles "$Product\bin"
+    $ownerKey="HKCU:\Software\$Product"
+    $registration=Get-ItemProperty -LiteralPath $ownerKey -ErrorAction SilentlyContinue
+    if ($Action -eq 'Remove' -and $registration.CliPathEntry -ne $bin) {return}
+    $environment=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+    try {
+        $raw=$environment.GetValue('Path',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $kind=if ($null -eq $raw) {[Microsoft.Win32.RegistryValueKind]::ExpandString} else {$environment.GetValueKind('Path')}
+        $entries=if ($raw) {$raw.Split(';')}
+        if ($Action -eq 'Install') {
+            foreach ($entry in $entries) {
+                if ([Environment]::ExpandEnvironmentVariables($entry.Trim().Trim('"')).TrimEnd('\') -eq $bin) {return}
+            }
+            if (!(Test-Path -LiteralPath $ownerKey)) {New-Item -Path $ownerKey -Force | Out-Null}
+            if ($null -eq $raw) {
+                New-ItemProperty -LiteralPath $ownerKey -Name CliCreatedPath -PropertyType DWord -Value 1 -Force | Out-Null
+            }
+            New-ItemProperty -LiteralPath $ownerKey -Name CliPathEntry -Value $bin -Force | Out-Null
+            $next=if ($raw) {$raw+';'+$bin} else {$bin}
+            $environment.SetValue('Path',$next,$kind)
+        } else {
+            $remaining=[Collections.Generic.List[string]]::new()
+            foreach ($entry in $entries) {$remaining.Add($entry)}
+            $index=$remaining.FindLastIndex([Predicate[string]]{param($entry) $entry.Trim().Trim('"').TrimEnd('\') -eq $bin})
+            if ($index -ge 0) {
+                $remaining.RemoveAt($index)
+                if (!$remaining.Count -and $registration.CliCreatedPath) {
+                    $environment.DeleteValue('Path')
+                } else {$environment.SetValue('Path',($remaining -join ';'),$kind)}
+            }
+            Remove-ItemProperty -LiteralPath $ownerKey -Name CliPathEntry
+            if ($registration.CliCreatedPath) {Remove-ItemProperty -LiteralPath $ownerKey -Name CliCreatedPath}
+        }
+    } finally {$environment.Dispose()}
+}
 $state=Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
 $legacyPath=$arp.Replace('HKLM:','HKCU:')
 $legacyEntry=Get-ItemProperty -LiteralPath $legacyPath -ErrorAction SilentlyContinue
@@ -45,6 +81,7 @@ $command=if ($hook) {$hook.GetValue('')}
 $run=Get-Item -LiteralPath $runKey -ErrorAction SilentlyContinue
 $autostart=if ($run) {$run.GetValue($Product)}
 if ($Action -eq 'Remove') {
+    Update-CliPath
     if (!$state) {return}
     if ($command -eq ('"'+$oldExe+'" "%1"')) {Remove-Item -LiteralPath $protocol -Recurse}
     if ($autostart -eq ('"'+$oldExe+'" --background')) {Remove-ItemProperty -LiteralPath $runKey -Name $Product}
@@ -111,8 +148,9 @@ if ($autostart -match '^"([^"]+)\\uplink\.exe" --background$') {
     }
 }
 $moveStartup=$autostart -and $autostart -in @($owned | ForEach-Object {'"'+$_+'" --background'})
-if (!$state -and !$custom -and !$hook -and !$legacy -and !$moveStartup) {return}
 $installStep=3
+Update-CliPath
+if (!$state -and !$custom -and !$hook -and !$legacy -and !$moveStartup) {return}
 if (!(Test-Path -LiteralPath $key)) {New-Item -Path $key -Force | Out-Null}
 if ($custom) {
     $history=@(@($state.Packages) + $dir | Where-Object {$_} | Select-Object -Unique)
