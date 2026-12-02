@@ -90,7 +90,7 @@ impl Room {
                     nick: &row.nick,
                     ip: &row.ip,
                     own: row.node == live.node,
-                    online: row.present || (row.node != live.node && row.ping_ms.is_some()),
+                    online: row.online(&live.node),
                     ping_ms: row.ping_ms,
                 })
                 .collect()

@@ -1149,6 +1149,9 @@ msgstr "Срок SSH-доступа истёк · {}"
 msgid "Copy SSH command"
 msgstr "Скопировать команду SSH"
 
+msgid "Give up SSH access"
+msgstr "Отказаться от SSH-доступа"
+
 msgid "Revoke SSH access to my PC"
 msgstr "Отозвать доступ к моему ПК"
 
@@ -1343,3 +1346,15 @@ msgstr "История версий"
 
 msgid "Click the version number to see what changed in Uplink."
 msgstr "Нажмите на номер версии, чтобы посмотреть историю изменений Uplink."
+
+msgctxt "native"
+msgid "The approved SSH port is unreachable. Check that Uplink is running on the other PC."
+msgstr "Выданный SSH-порт недоступен. Проверьте, запущен ли Uplink на другом ПК."
+
+msgctxt "native"
+msgid "Could not verify this SSH connection with the approved keys."
+msgstr "Не удалось подтвердить SSH-подключение выданными ключами."
+
+msgctxt "native"
+msgid "The SSH verification timed out."
+msgstr "Истекло время проверки SSH-подключения."

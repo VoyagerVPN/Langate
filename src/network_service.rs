@@ -2,6 +2,7 @@
 
 mod discovery;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::{
     collections::BTreeMap,
     ffi::c_void,
@@ -24,11 +25,13 @@ use windows_sys::Win32::{
 };
 
 static STOP: AtomicBool = AtomicBool::new(false);
+static RESTORE_SSH: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "system" fn control(code: u32, _: u32, _: *mut c_void, _: *mut c_void) -> u32 {
     match code {
         SERVICE_CONTROL_STOP | SERVICE_CONTROL_SHUTDOWN => STOP.store(true, Ordering::Release),
         SERVICE_CONTROL_INTERROGATE => (),
+        uplink::service_control::RESTORE_SSH => RESTORE_SSH.store(true, Ordering::Release),
         _ => return ERROR_CALL_NOT_IMPLEMENTED,
     }
     0
@@ -114,8 +117,44 @@ fn serve(handle: SERVICE_STATUS_HANDLE) -> io::Result<()> {
     let mut next_discovery = std::time::Instant::now();
     let mut previous = BTreeMap::new();
     let mut engine: Option<Engine> = None;
+    let mut next_ssh = std::time::Instant::now();
+    let mut dispatcher: Option<Child> = None;
     report(handle, SERVICE_RUNNING, 0)?;
     while !STOP.load(Ordering::Acquire) {
+        if next_ssh <= std::time::Instant::now() && RESTORE_SSH.swap(false, Ordering::AcqRel) {
+            next_ssh = std::time::Instant::now() + Duration::from_secs(8);
+            if dispatcher
+                .as_mut()
+                .is_none_or(|child| child.try_wait().ok().flatten().is_some())
+            {
+                let ps = Path::new(&std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?)
+                    .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+                let script = include_str!("ssh_host/dispatch.ps1")
+                    .encode_utf16()
+                    .flat_map(u16::to_le_bytes)
+                    .collect::<Vec<_>>();
+                dispatcher = Command::new(ps)
+                    .args([
+                        "-NoLogo",
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-EncodedCommand",
+                    ])
+                    .arg(STANDARD.encode(script))
+                    .env(
+                        "UPLINK_SERVICE_PRODUCT",
+                        uplink::service_control::product()?,
+                    )
+                    .env("UPLINK_SERVICE_BINARY", &executable)
+                    .current_dir(directory)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn()
+                    .ok();
+            }
+        }
         let desired = uplink::tunnel_profile::loaded()?;
         if previous != desired {
             if engine.is_none() {
@@ -183,6 +222,9 @@ unsafe extern "system" fn service_main(argc: u32, argv: *mut *mut u16) {
 
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if let [flag, id] = args.as_slice() && flag == "--restore-approved-ssh" {
+        std::process::exit(i32::from(uplink::ssh_host::serve_restored_admin(id).is_err()));
+    }
     if let [flag, port, nonce, spec] = args.as_slice()
         && flag == "--ssh-host"
     {

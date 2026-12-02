@@ -56,11 +56,11 @@ fn transform(network: &str, bytes: &[u8], encrypt: bool) -> io::Result<Vec<u8>> 
     Ok(result)
 }
 
-pub(super) fn protect(context: &str, secret: &str) -> io::Result<String> {
+pub(crate) fn protect(context: &str, secret: &str) -> io::Result<String> {
     transform(context, secret.as_bytes(), true).map(|bytes| STANDARD.encode(bytes))
 }
 
-pub(super) fn unprotect(context: &str, sealed: &str) -> io::Result<String> {
+pub(crate) fn unprotect(context: &str, sealed: &str) -> io::Result<String> {
     let bytes = STANDARD
         .decode(sealed)
         .map_err(|_| io::ErrorKind::InvalidData)?;

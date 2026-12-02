@@ -4,6 +4,8 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 use serde::{Deserialize, Serialize};
+mod receipt;
+pub(crate) use receipt::clear_closed;
 use std::{
     ffi::OsStr,
     fs, io,
@@ -48,6 +50,8 @@ use windows_sys::Win32::{
 
 #[derive(Serialize, Deserialize)]
 pub struct HostSpec {
+    #[serde(default)]
+    pub resume: bool,
     pub local: Ipv4Addr,
     pub peer: Ipv4Addr,
     pub public_key: String,
@@ -68,7 +72,7 @@ fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
     value.as_ref().encode_wide().chain(Some(0)).collect()
 }
 
-fn admin() -> bool {
+pub(crate) fn admin() -> bool {
     unsafe { IsUserAnAdmin() != 0 }
 }
 
@@ -317,6 +321,98 @@ pub fn start(spec: &HostSpec) -> io::Result<(Host, SshGrant)> {
     start_with(&service_control::machine_package()?, spec)
 }
 
+pub(crate) fn restore(
+    watch: GrantWatch,
+    local: Ipv4Addr,
+    peer: Ipv4Addr,
+    key: &str,
+    grant: &SshGrant,
+) -> io::Result<()> {
+    if grant.seconds != 0 || grant.expires_at.is_some() {
+        return Ok(());
+    }
+    // Проверка привязки не создаёт соединений и записей preauth в журнале sshd.
+    let probe = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None)?;
+    match probe.bind(&SocketAddrV4::new(local, grant.port).into()) {
+        Ok(()) => drop(probe),
+        Err(e) if e.kind() == io::ErrorKind::AddrInUse => return Ok(()),
+        Err(e) => return Err(e),
+    }
+    for administrator in [false, true] {
+        let Some(saved) = receipt::load(&watch, administrator)? else {
+            continue;
+        };
+        if saved.grant != *grant
+            || saved.public_key != key
+            || saved.local != local
+            || saved.peer != peer
+        {
+            continue;
+        }
+        if administrator {
+            return receipt::wake_service(&watch);
+        }
+        let spec = HostSpec {
+            resume: true,
+            local,
+            peer,
+            seconds: 0,
+            administrator,
+            public_key: key.to_owned(),
+            watch: Some(watch),
+        };
+        let (host, current) = start(&spec)?;
+        if current != *grant {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        return host.commit();
+    }
+    Ok(())
+}
+
+pub fn serve_restored_admin(id: &str) -> io::Result<()> {
+    if !admin() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let watch = receipt::approved_watch(id)?;
+    let saved = receipt::load(&watch, true)?.ok_or(io::ErrorKind::NotFound)?;
+    let spec = HostSpec {
+        local: saved.local,
+        peer: saved.peer,
+        public_key: saved.public_key.clone(),
+        seconds: 0,
+        administrator: true,
+        resume: true,
+        watch: None,
+    };
+    use crate::settings::ssh_requests::{confirm_restore, grant_closed, grant_is_active};
+    if grant_closed(&watch) {
+        return receipt::remove(&watch, true);
+    }
+    if !grant_is_active(&watch, &saved.grant, saved.local) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    confirm_restore(&watch, &spec, &saved.grant)?;
+    let pkg = service_control::machine_package()?;
+    let (mut listener, grant) = listen_with(&spec, &pkg, Some(&saved))?;
+    let mut verified = Instant::now();
+    while crate::control::tray_pid_at(&watch.prefs) == Some(watch.pid)
+        && grant_is_active(&watch, &grant, spec.local)
+        && listener.process.try_wait()?.is_none()
+    {
+        if verified.elapsed() >= Duration::from_secs(30) {
+            confirm_restore(&watch, &spec, &grant)?;
+            verified = Instant::now();
+        }
+        thread::sleep(Duration::from_millis(400));
+    }
+    drop(listener);
+    if grant_closed(&watch) {
+        receipt::remove(&watch, true)?;
+    }
+    Ok(())
+}
+
 fn start_with(package: &Path, spec: &HostSpec) -> io::Result<(Host, SshGrant)> {
     let accept = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     accept.set_nonblocking(true)?;
@@ -420,6 +516,49 @@ fn own_login() -> io::Result<String> {
     Ok(login)
 }
 
+#[derive(Serialize, Deserialize)]
+struct SavedListener {
+    grant: SshGrant,
+    local: Ipv4Addr,
+    peer: Ipv4Addr,
+    public_key: String,
+    administrator: bool,
+    host_identity: String,
+    authority: String,
+}
+
+impl SavedListener {
+    fn capture(spec: &HostSpec, listener: &Listener, grant: &SshGrant) -> io::Result<Self> {
+        let dir = listener._folder.path();
+        Ok(Self {
+            grant: grant.clone(),
+            local: spec.local,
+            peer: spec.peer,
+            public_key: spec.public_key.clone(),
+            administrator: spec.administrator,
+            host_identity: fs::read_to_string(dir.join("host"))?,
+            authority: key_line(&dir.join("ca.pub"))?,
+        })
+    }
+
+    fn restore(&self, spec: &HostSpec, directory: &Path) -> io::Result<SshGrant> {
+        if spec.seconds != 0
+            || self.grant.seconds != 0
+            || self.grant.expires_at.is_some()
+            || self.administrator != spec.administrator
+            || self.peer != spec.peer
+            || self.local != spec.local
+            || self.public_key != spec.public_key
+            || self.grant.login != own_login()?
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        fs::write(directory.join("host"), &self.host_identity)?;
+        fs::write(directory.join("ca.pub"), format!("{}\n", self.authority))?;
+        Ok(self.grant.clone())
+    }
+}
+
 struct Listener {
     job: Option<OwnedHandle>,
     process: Child,
@@ -470,6 +609,14 @@ fn step<T>(name: &str, result: io::Result<T>) -> io::Result<T> {
 }
 
 fn listen(spec: &HostSpec, package: &Path) -> io::Result<(Listener, SshGrant)> {
+    listen_with(spec, package, None)
+}
+
+fn listen_with(
+    spec: &HostSpec,
+    package: &Path,
+    saved: Option<&SavedListener>,
+) -> io::Result<(Listener, SshGrant)> {
     let Some(encoded) = spec.public_key.strip_prefix("ssh-ed25519 ") else {
         return Err(io::ErrorKind::InvalidData.into());
     };
@@ -501,49 +648,17 @@ fn listen(spec: &HostSpec, package: &Path) -> io::Result<(Listener, SshGrant)> {
     };
     step(
         "protect SSH folder",
-        ssh_keys::restrict(folder.path(), true),
+        ssh_keys::restrict_for(folder.path(), true, spec.administrator),
     )?;
+    let grant = match saved {
+        Some(saved) => saved.restore(spec, folder.path())?,
+        None => issue_grant(spec, &openssh, folder.path())?,
+    };
+    let port = grant.port;
+    let login = &grant.login;
     let host = folder.path().join("host");
     let authority = folder.path().join("ca");
-    let identity = folder.path().join("peer.pub");
     let config = folder.path().join("sshd.conf");
-    let host_key = step("create OpenSSH host identity", key(&openssh, &host))?;
-    step(
-        "create OpenSSH certificate authority",
-        key(&openssh, &authority),
-    )?;
-    step(
-        "save SSH request key",
-        fs::write(&identity, format!("{}\n", spec.public_key)),
-    )?;
-    let login = step("read the Windows SSH account", own_login())?;
-    let mut sign = ssh_command(&openssh, "ssh-keygen.exe");
-    sign.args(["-q", "-s"])
-        .arg(&authority)
-        .args(["-I", "Uplink", "-n", &login]);
-    if spec.seconds != 0 {
-        sign.args(["-V", &format!("-30s:+{}s", spec.seconds)]);
-    }
-    let signed = step(
-        "launch OpenSSH certificate signing",
-        sign.arg(&identity).stdin(Stdio::piped()).output(),
-    )?;
-    if !signed.status.success() {
-        return Err(io::Error::other(
-            "Uplink could not certify the SSH request key.",
-        ));
-    }
-    step("remove the SSH signing key", fs::remove_file(&authority))?;
-    let certificate = step(
-        "read the signed SSH certificate",
-        key_line(&identity.with_file_name("peer-cert.pub")),
-    )?;
-    let port = step(
-        "reserve an SSH port",
-        TcpListener::bind(SocketAddrV4::new(spec.local, 0)),
-    )?
-    .local_addr()?
-    .port();
     let address = SocketAddrV4::new(spec.local, port);
     step(
         "write the SSH listener configuration",
@@ -590,17 +705,58 @@ fn listen(spec: &HostSpec, package: &Path) -> io::Result<(Listener, SshGrant)> {
         }
         thread::sleep(Duration::from_millis(60));
     }
-    Ok((
-        listener,
-        SshGrant {
-            login,
-            host_key,
-            port,
-            certificate,
-            seconds: spec.seconds,
-            expires_at: None,
-        },
-    ))
+    Ok((listener, grant))
+}
+
+fn issue_grant(spec: &HostSpec, openssh: &Path, directory: &Path) -> io::Result<SshGrant> {
+    let host = directory.join("host");
+    let authority = directory.join("ca");
+    let identity = directory.join("peer.pub");
+    let host_key = step("create OpenSSH host identity", key(openssh, &host))?;
+    step(
+        "create OpenSSH certificate authority",
+        key(openssh, &authority),
+    )?;
+    step(
+        "save SSH request key",
+        fs::write(&identity, format!("{}\n", spec.public_key)),
+    )?;
+    let login = step("read the Windows SSH account", own_login())?;
+    let mut sign = ssh_command(openssh, "ssh-keygen.exe");
+    sign.args(["-q", "-s"])
+        .arg(&authority)
+        .args(["-I", "Uplink", "-n", &login]);
+    if spec.seconds != 0 {
+        sign.args(["-V", &format!("-30s:+{}s", spec.seconds)]);
+    }
+    let signed = step(
+        "launch OpenSSH certificate signing",
+        sign.arg(&identity).stdin(Stdio::piped()).output(),
+    )?;
+    if !signed.status.success() {
+        return Err(io::Error::other(
+            "Uplink could not certify the SSH request key.",
+        ));
+    }
+    step("remove the SSH signing key", fs::remove_file(&authority))?;
+    let certificate = step(
+        "read the signed SSH certificate",
+        key_line(&identity.with_file_name("peer-cert.pub")),
+    )?;
+    let port = step(
+        "reserve an SSH port",
+        TcpListener::bind(SocketAddrV4::new(spec.local, 0)),
+    )?
+    .local_addr()?
+    .port();
+    Ok(SshGrant {
+        login,
+        host_key,
+        port,
+        certificate,
+        seconds: spec.seconds,
+        expires_at: None,
+    })
 }
 
 pub fn serve(port: &str, nonce: &str, spec: &str) -> io::Result<()> {
@@ -626,8 +782,29 @@ pub fn serve(port: &str, nonce: &str, spec: &str) -> io::Result<()> {
         Some(watch) => crate::settings::ssh_requests::grant_can_prepare(watch, &spec),
         None => cfg!(debug_assertions),
     };
-    let result = if approved_profile {
-        listen(&spec, package)
+    let result = if !spec.resume && approved_profile {
+        listen(&spec, package).and_then(|(listener, grant)| {
+            if let Some(watch) = &spec.watch
+                && spec.seconds == 0
+            {
+                receipt::save(watch, &SavedListener::capture(&spec, &listener, &grant)?)?;
+            }
+            Ok((listener, grant))
+        })
+    } else if spec.resume
+        && !spec.administrator
+        && let Some(watch) = &spec.watch
+        && spec.seconds == 0
+    {
+        (|| {
+            let saved =
+                receipt::load(watch, spec.administrator)?.ok_or(io::ErrorKind::PermissionDenied)?;
+            if !crate::settings::ssh_requests::grant_is_active(watch, &saved.grant, spec.local) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            crate::settings::ssh_requests::confirm_restore(watch, &spec, &saved.grant)?;
+            listen_with(&spec, package, Some(&saved))
+        })()
     } else {
         Err(io::Error::other(
             "The SSH request does not belong to this Windows profile.",
@@ -656,6 +833,9 @@ pub fn serve(port: &str, nonce: &str, spec: &str) -> io::Result<()> {
             && listener.process.try_wait()?.is_none()
             && crate::settings::ssh_requests::grant_is_active(&watch, &grant, spec.local)
         {}
+        if spec.seconds == 0 && crate::settings::ssh_requests::grant_closed(&watch) {
+            receipt::remove(&watch, spec.administrator)?;
+        }
     } else {
         control.set_read_timeout(
             (spec.seconds != 0).then(|| Duration::from_secs(spec.seconds.into())),
@@ -663,6 +843,114 @@ pub fn serve(port: &str, nonce: &str, spec: &str) -> io::Result<()> {
         let _ = control.read(&mut committed);
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires packaged OpenSSH in UPLINK_SSH_TEST_PACKAGE"]
+fn restored_listener_uses_the_same_host_key_certificate_port_and_rights() {
+    let package = PathBuf::from(std::env::var_os("UPLINK_SSH_TEST_PACKAGE").unwrap());
+    let temp = tempfile::tempdir().unwrap();
+    let spec = HostSpec {
+        resume: false,
+        local: Ipv4Addr::new(127, 0, 0, 3),
+        peer: Ipv4Addr::new(127, 0, 0, 2),
+        seconds: 0,
+        administrator: admin(),
+        public_key: key(&package.join("openssh"), &temp.path().join("peer")).unwrap(),
+        watch: None,
+    };
+    let (listener, grant) = listen(&spec, &package).unwrap();
+    let watch = GrantWatch {
+        prefs: temp.path().join("prefs.json"),
+        network: "test".into(),
+        request: uuid::Uuid::new_v4().simple().to_string(),
+        pid: std::process::id(),
+    };
+    receipt::save(
+        &watch,
+        &SavedListener::capture(&spec, &listener, &grant).unwrap(),
+    )
+    .unwrap();
+    drop(listener);
+    let saved = receipt::load(&watch, spec.administrator).unwrap().unwrap();
+    receipt::remove(&watch, spec.administrator).unwrap();
+    assert!(receipt::load(&watch, spec.administrator).unwrap().is_none());
+    let (restored, actual) = listen_with(&spec, &package, Some(&saved)).unwrap();
+    assert!(actual == grant);
+    let pins_dir = tempfile::Builder::new().prefix("probe-").tempdir_in(temp.path()).unwrap();
+    let pins = pins_dir.path().join("peer");
+    let cert = pins.with_extension("cert.pub");
+    let hosts = pins.with_extension("known");
+    fs::write(&cert, format!("{}\n", grant.certificate)).unwrap();
+    fs::write(
+        &hosts,
+        format!("[{}]:{} {}\n", spec.local, grant.port, grant.host_key),
+    )
+    .unwrap();
+    let output = ssh_command(&package.join("openssh"), "ssh.exe")
+        .args([
+            "-T",
+            "-F",
+            "none",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "StrictHostKeyChecking=yes",
+            "-o",
+            "ConnectTimeout=3",
+            "-o",
+            "IdentitiesOnly=yes",
+            "-o",
+            "GlobalKnownHostsFile=none",
+            "-o",
+        ])
+        .arg(format!("CertificateFile=\"{}\"", cert.display()))
+        .arg("-o")
+        .arg(format!("UserKnownHostsFile=\"{}\"", hosts.display()))
+        .arg("-i")
+        .arg(temp.path().join("peer"))
+        .args([
+            "-b",
+            &spec.peer.to_string(),
+            "-l",
+            &grant.login,
+            "-p",
+            &grant.port.to_string(),
+            &spec.local.to_string(),
+            "whoami.exe /groups",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains(if spec.administrator {
+            "S-1-16-12288"
+        } else {
+            "S-1-16-8192"
+        })
+    );
+    let config = pins_dir.path().join("peer.conf");
+    ssh_keys::write_client_config(
+        &config,
+        &temp.path().join("peer").to_string_lossy().replace('\\', "/"),
+        &pins.to_string_lossy().replace('\\', "/"),
+        &grant.login, spec.peer, grant.port,
+    ).unwrap();
+    let ssh = package.join("openssh/ssh.exe");
+    ssh_keys::verify_identity(&ssh, &config, spec.local).unwrap();
+    fs::write(&hosts, "").unwrap();
+    assert!(ssh_keys::verify_identity(&ssh, &config, spec.local).is_err());
+    drop(restored);
+    let changed = HostSpec {
+        peer: Ipv4Addr::new(127, 0, 0, 4),
+        ..spec
+    };
+    assert!(listen_with(&changed, &package, Some(&saved)).is_err());
 }
 
 #[cfg(test)]
@@ -709,6 +997,7 @@ fn two_clients_open_separate_ssh_sessions_with_the_confirmed_windows_privileges(
         .into_iter()
         .zip(&identities)
         .map(|((local, peer, administrator), identity)| HostSpec {
+            resume: false,
             local,
             peer,
             administrator,

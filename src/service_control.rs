@@ -8,6 +8,28 @@ use windows_sys::Win32::{
 };
 
 pub const NAME: &str = "UplinkNetwork";
+pub const RESTORE_SSH: u32 = 128;
+
+pub fn request_ssh_restore() -> io::Result<()> {
+    let name: Vec<u16> = format!("{}Network", product()?)
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    unsafe {
+        let scm =
+            ServiceHandle::checked(OpenSCManagerW(ptr::null(), ptr::null(), SC_MANAGER_CONNECT))?;
+        let service = ServiceHandle::checked(OpenServiceW(
+            scm.0,
+            name.as_ptr(),
+            SERVICE_USER_DEFINED_CONTROL,
+        ))?;
+        let mut status = SERVICE_STATUS::default();
+        if ControlService(service.0, RESTORE_SSH, &mut status) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
 
 pub fn product() -> io::Result<String> {
     let exe = std::env::current_exe()?;

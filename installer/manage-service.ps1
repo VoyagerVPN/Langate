@@ -64,7 +64,7 @@ try {
     Set-Binary $verb $binary
     $registered=(Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$name").ImagePath
     if ($registered -cne ('"'+$binary+'"')) { throw 'Unexpected registered service executable' }
-    Invoke-Control @('sdset',$name,'D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRPWP;;;BU)')
+    Invoke-Control @('sdset',$name,'D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRPWPCR;;;BU)')
     $openssh=Join-Path $root "packages\$Tag\openssh\sshd.exe"
     if (!(Test-Path -LiteralPath $openssh -PathType Leaf)) { throw 'Packaged OpenSSH is missing' }
     if (!(Get-NetFirewallRule -Name $sshRule -ErrorAction SilentlyContinue)) {

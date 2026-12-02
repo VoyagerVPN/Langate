@@ -4,7 +4,7 @@ pub(crate) mod join_log;
 pub mod ssh_requests;
 mod membership_sessions;
 mod network;
-mod password;
+pub(crate) mod password;
 mod peer_poll;
 pub(crate) mod ssh_keys;
 pub use peer_poll::run_peer_polls;
@@ -249,7 +249,7 @@ fn refresh_transport_with(
                 row.present = false;
             }
         }
-        let mut next = serde_json::to_value(live)?;
+        let mut next = serde_json::to_value(&live)?;
         peer_poll::retain_readings(&mut next, &before);
         if next != before {
             let mut first_ping_saved = false;
@@ -269,6 +269,9 @@ fn refresh_transport_with(
             if first_ping_saved {
                 let _ = crate::changed::notify();
             }
+        }
+        if enabled && result.is_ok() && live.availability == crate::transport::Availability::Available {
+            ssh_requests::restore_grants(path, &live);
         }
     }
     Ok(changed)

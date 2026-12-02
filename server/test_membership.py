@@ -302,6 +302,13 @@ class MembershipTest(unittest.TestCase):
             api.assign_owner(net, original["node"])
             api.manage(owner, "password", "invite by name")
             member = api.redeem(api.login("FRIDAY", "invite by name"), guest, "Guest")
+            for action, expected in [("set-admin", "admin"), ("set-member", "member")]:
+                for _ in range(2):
+                    api.manage(owner, action, member["node"])
+                with self.assertRaises(ApiError):
+                    api.manage(guest, action, original["node"])
+                rows = api.sync(owner, "Owner")["members"]
+                self.assertEqual(next(row["role"] for row in rows if row["node"] == member["node"]), expected)
             with self.assertRaises(ApiError):
                 api.manage(guest, "name", "No")
             api.manage(owner, "role", member["node"])

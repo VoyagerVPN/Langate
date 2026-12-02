@@ -730,6 +730,15 @@ export component RoomWindow inherits Window {
                 root.close-roster-actions();
             }
         }
+        if root.roster-target.ssh-outbound-access: RosterMenuAction {
+            width: roster-actions.action-width;
+            caption: @tr("Give up SSH access");
+            glyph: @image-url("../assets/icon/terminal.svg");
+            invoked => {
+                root.ssh-member("revoke-outgoing", root.roster-target.ip);
+                root.close-roster-actions();
+            }
+        }
         if !root.roster-target.own && !root.roster-target.ssh-outbound-access: RosterMenuAction {
             width: roster-actions.action-width;
             available: !NetworkUi.live || root.roster-target.ssh-outgoing || NetworkUi.ssh-request-supported;

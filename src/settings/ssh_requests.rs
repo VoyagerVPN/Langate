@@ -7,6 +7,7 @@ use std::{io, net::Ipv4Addr, path::Path};
 
 pub enum Action<'a> {
     Request(&'a str),
+    RequestMember(&'a str),
     Cancel(&'a str),
     Reject(&'a str),
     Revoke(&'a str),
@@ -27,7 +28,7 @@ pub fn apply(path: &Path, key: &str, action: Action<'_>) -> io::Result<SshReques
     let _guard = transport_lock(path)?;
     let live = membership(path, key)?;
     let request = match action {
-        Action::Request(ip) => {
+        Action::Request(target) | Action::RequestMember(target) => {
             if !live.ssh_key_requests {
                 return Err(io::Error::other(
                     "Update this Uplink server to send SSH requests.",
@@ -36,7 +37,10 @@ pub fn apply(path: &Path, key: &str, action: Action<'_>) -> io::Result<SshReques
             let peer = live
                 .rows
                 .iter()
-                .find(|peer| peer.ip == ip && peer.node != live.node)
+                .find(|peer| peer.node != live.node && match action {
+                    Action::RequestMember(_) => peer.node == target,
+                    _ => peer.ip == target,
+                })
                 .ok_or_else(|| io::Error::other("Participant is unavailable"))?;
             if let Some(previous) = live.ssh_requests.iter().find(|request| {
                 request.requester == live.node
@@ -101,6 +105,7 @@ pub fn approve(
         .parse()
         .map_err(|_| io::Error::other("The Uplink network is offline."))?;
     let spec = HostSpec {
+        resume: false,
         local,
         peer: peer.ip.parse().map_err(io::Error::other)?,
         public_key: request
@@ -202,6 +207,132 @@ pub fn grant_can_prepare(watch: &GrantWatch, spec: &HostSpec) -> bool {
     })
 }
 
+pub(crate) fn confirm_restore(
+    watch: &GrantWatch,
+    spec: &HostSpec,
+    grant: &SshGrant,
+) -> io::Result<()> {
+    let live = membership(&watch.prefs, &watch.network)?;
+    if live.key() != watch.network {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let nick = live
+        .rows
+        .iter()
+        .find(|r| r.node == live.node)
+        .ok_or(io::ErrorKind::NotConnected)?
+        .nick
+        .clone();
+    let (requests, members) = live.ssh_status(&nick)?;
+    let valid = members
+        .iter()
+        .any(|r| r.node == live.node && r.ip.parse::<Ipv4Addr>().ok() == Some(spec.local))
+        && requests.iter().any(|r| {
+            r.id == watch.request
+                && r.recipient == live.node
+                && r.state == "granted"
+                && r.grant.as_ref() == Some(grant)
+                && r.public_key.as_deref() == Some(&spec.public_key)
+                && members.iter().any(|row| {
+                    row.node == r.requester && row.ip.parse::<Ipv4Addr>().ok() == Some(spec.peer)
+                })
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::PermissionDenied.into())
+    }
+}
+
+pub(crate) fn grant_closed(watch: &GrantWatch) -> bool {
+    super::read_raw(&watch.prefs)
+        .is_ok_and(|prefs| prefs["ssh_local_revocations"][&watch.request] == true)
+        || membership(&watch.prefs, &watch.network).is_ok_and(|live| {
+            live.ssh_requests.iter().any(|r| {
+                r.id == watch.request
+                    && matches!(
+                        r.state.as_str(),
+                        "revoked" | "expired" | "cancelled" | "rejected"
+                    )
+            })
+        })
+}
+
+pub(super) fn restore_grants(path: &Path, live: &Membership) {
+    use std::{
+        collections::HashMap,
+        sync::{LazyLock, Mutex},
+        time::{Duration, Instant},
+    };
+    static RETRY: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Default::default);
+    let Ok(ip) = live.own_ip.parse::<Ipv4Addr>() else {
+        return;
+    };
+    let Some(pid) = crate::control::tray_pid() else {
+        return;
+    };
+    for request in &live.ssh_requests {
+        if request.recipient != live.node {
+            continue;
+        }
+        let watch = GrantWatch {
+            prefs: path.to_owned(),
+            network: live.key(),
+            request: request.id.clone(),
+            pid,
+        };
+        if matches!(
+            request.state.as_str(),
+            "revoked" | "expired" | "cancelled" | "rejected"
+        ) {
+            if let Err(e) = ssh_host::clear_closed(&watch) {
+                diagnostics::failure(path, "clear_ssh_approval", format_args!(""), &e);
+            }
+            continue;
+        }
+        let Some(grant) = &request.grant else {
+            continue;
+        };
+        if request.state != "granted" || grant.seconds != 0 {
+            continue;
+        }
+        let Some(key) = &request.public_key else {
+            continue;
+        };
+        let Some(peer) = live
+            .rows
+            .iter()
+            .find(|r| r.node == request.requester)
+            .and_then(|r| r.ip.parse::<Ipv4Addr>().ok())
+        else {
+            continue;
+        };
+        if !grant_is_active(&watch, grant, ip) {
+            continue;
+        }
+        if RETRY
+            .lock()
+            .unwrap()
+            .get(&request.id)
+            .is_some_and(|until| *until > Instant::now())
+        {
+            continue;
+        }
+        if let Err(e) = ssh_host::restore(watch, ip, peer, key, grant) {
+            RETRY
+                .lock()
+                .unwrap()
+                .insert(request.id.clone(), Instant::now() + Duration::from_secs(60));
+            diagnostics::failure(
+                path,
+                "restore_ssh_access",
+                format_args!("port={}", grant.port),
+                &e,
+            );
+        }
+    }
+}
+
 pub(super) fn retry_revocations(path: &Path, live: &mut Membership) -> io::Result<()> {
     let prefs = super::read_raw(path)?;
     let Some(revoked) = prefs["ssh_local_revocations"].as_object() else {
@@ -231,6 +362,106 @@ pub(super) fn retry_revocations(path: &Path, live: &mut Membership) -> io::Resul
         })?;
     }
     Ok(())
+}
+
+#[derive(serde::Serialize)]
+pub struct PeerSshStatus {
+    ip: Ipv4Addr,
+    online: Option<bool>,
+    grant_state: Option<String>,
+    port: Option<u16>,
+    expires_at: Option<i64>,
+    port_reachable: Option<bool>,
+    ssh_verified: Option<bool>,
+    reason: &'static str,
+}
+
+pub fn status(path: &Path, ip: Ipv4Addr) -> io::Result<PeerSshStatus> {
+    scoped_status(path, PeerTarget::Ip(ip))
+}
+
+pub fn member_status(path: &Path, room: &str, node: &str) -> io::Result<PeerSshStatus> {
+    scoped_status(path, PeerTarget::Member { room, node })
+}
+
+enum PeerTarget<'a> {
+    Ip(Ipv4Addr),
+    Member { room: &'a str, node: &'a str },
+}
+
+fn scoped_status(path: &Path, target: PeerTarget<'_>) -> io::Result<PeerSshStatus> {
+    let _guard = transport_lock(path)?;
+    let prefs = read(path)?;
+    let urls = saved_urls(&prefs)?;
+    let key = urls.first().ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "You are not a member of a network"))?;
+    let record = &prefs["live"][*key];
+    let membership: Option<Membership> = serde_json::from_value(record.clone())?;
+    let ip = match target {
+        PeerTarget::Ip(ip) => ip,
+        PeerTarget::Member { room, node } => {
+            if room != *key { return Err(io::Error::other("The selected network has changed")); }
+            membership.as_ref().and_then(|live| live.rows.iter().find(|row| row.node == node))
+                .ok_or_else(|| io::Error::other("Participant is unavailable"))?.ip.parse().map_err(io::Error::other)?
+        }
+    };
+    let mut result = PeerSshStatus {
+        ip, online: None, grant_state: None, port: None, expires_at: None,
+        port_reachable: None, ssh_verified: None, reason: "ssh_unsupported",
+    };
+    let Some(live) = membership else {
+        return Ok(result);
+    };
+    if live.key() != *key {
+        return Err(io::Error::other("Invalid saved network"));
+    }
+    let connected = prefs["power"] != false && live.availability == crate::transport::Availability::Available
+        && !matches!(live.health.as_str(), "critical" | "starting") && !live.own_ip.is_empty()
+        && !(prefs["power_failure_reported"] == true && prefs["pending_power"].is_boolean());
+    let Some(peer) = live.rows.iter().find(|row| row.ip.parse::<Ipv4Addr>() == Ok(ip)
+        && !matches!(target, PeerTarget::Member { node, .. } if row.node != node)) else {
+        result.reason = if connected { "unknown_member" } else { "network_unavailable" };
+        return Ok(result);
+    };
+    result.online = connected.then(|| peer.online(&live.node));
+    if peer.node == live.node {
+        result.reason = "self";
+        return Ok(result);
+    }
+    if !live.ssh_supported {
+        return Ok(result);
+    }
+    let request = live.ssh_requests.iter()
+        .find(|r| r.requester == live.node && r.recipient == peer.node);
+    let mut state = request.map_or("none", |r| r.state.as_str());
+    if state == "granted" {
+        if let Some(grant) = request.and_then(|r| r.grant.as_ref()) {
+            result.expires_at = grant.expires_at;
+            if grant.expires_at.is_some_and(|until| until <= chrono::Utc::now().timestamp()) {
+                state = "expired";
+            } else {
+                result.port = Some(grant.port);
+            }
+        }
+    }
+    result.grant_state = Some(state.to_owned());
+    result.reason = match request {
+        _ if !connected => "network_unavailable",
+        Some(r) if state == "granted" && r.grant.is_none() => "grant_details_missing",
+        Some(r) if state == "granted" => match ssh_keys::probe(&live, r, peer) {
+            Ok(()) => {
+                result.port_reachable = Some(true);
+                result.ssh_verified = Some(true);
+                "verified"
+            }
+            Err(error) => {
+                result.port_reachable = error.port_reachable;
+                result.ssh_verified = error.ssh_verified;
+                error.reason
+            }
+        },
+        _ => "no_grant",
+    };
+    Ok(result)
 }
 
 pub fn connect_command(path: &Path, key: &str, id: &str) -> io::Result<String> {

@@ -19,6 +19,12 @@ pub struct Participant {
     pub ping_ms: Option<u32>,
 }
 
+impl Participant {
+    pub(crate) fn online(&self, own_node: &str) -> bool {
+        self.present || (self.node != own_node && self.ping_ms.is_some())
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 pub struct SshRequest {
     pub id: String,
@@ -544,6 +550,16 @@ impl Membership {
     pub fn respond_ssh(&self, id: &str, decision: &str) -> io::Result<SshRequest> {
         Ok(serde_json::from_value(post(&self.host, "ssh/respond",
             json!({"session":self.session,"id":id,"decision":decision}))?)?)
+    }
+
+    pub(crate) fn ssh_status(&self, nick: &str) -> io::Result<(Vec<SshRequest>, Vec<Participant>)> {
+        let value = post(&self.host, "sync", json!({
+            "session": self.session, "network": self.id, "nick": nick,
+            "avatar_revision": self.avatar_revision, "ssh_requests": true
+        }))?;
+        if value["id"] != self.id { return Err(io::ErrorKind::InvalidData.into()); }
+        Ok((serde_json::from_value(value["ssh_requests"].clone())?,
+            serde_json::from_value(value["members"].clone())?))
     }
 
     pub fn approve_ssh(&self, id: &str, grant: &SshGrant) -> io::Result<SshRequest> {

@@ -2,6 +2,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 use std::{
     fs, io,
+    net::{Ipv4Addr, SocketAddrV4},
     os::windows::{
         ffi::{OsStrExt, OsStringExt},
         fs::MetadataExt,
@@ -73,8 +74,7 @@ fn create_dir(path: &Path) -> io::Result<()> {
     }
 }
 
-pub(crate) fn restrict(path: &Path, directory: bool) -> io::Result<()> {
-    let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+pub(crate) fn current_sid() -> io::Result<String> {
     unsafe {
         let mut token = ptr::null_mut();
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
@@ -112,10 +112,26 @@ pub(crate) fn restrict(path: &Path, directory: bool) -> io::Result<()> {
         }
         let current_user = windows::core::PCWSTR(sid).to_string();
         LocalFree(sid.cast());
-        let current_user = current_user.map_err(io::Error::other)?;
+        current_user.map_err(io::Error::other)
+    }
+}
+
+pub(crate) fn restrict(path: &Path, directory: bool) -> io::Result<()> {
+    restrict_for(path, directory, false)
+}
+
+pub(crate) fn restrict_for(path: &Path, directory: bool, elevated: bool) -> io::Result<()> {
+    let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let principal = if elevated {
+        String::from("BA")
+    } else {
+        current_sid()?
+    };
+    let owner = if elevated { "O:BA" } else { "" };
+    unsafe {
         let inherit = if directory { "OICI" } else { "" };
         let descriptor: Vec<u16> =
-            format!("D:P(A;{inherit};FA;;;SY)(A;{inherit};FA;;;{current_user})")
+            format!("{owner}D:P(A;{inherit};FA;;;SY)(A;{inherit};FA;;;{principal})")
                 .encode_utf16()
                 .chain(Some(0))
                 .collect();
@@ -131,7 +147,13 @@ pub(crate) fn restrict(path: &Path, directory: bool) -> io::Result<()> {
         }
         let saved = SetFileSecurityW(
             path.as_ptr(),
-            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            DACL_SECURITY_INFORMATION
+                | PROTECTED_DACL_SECURITY_INFORMATION
+                | if elevated {
+                    windows_sys::Win32::Security::OWNER_SECURITY_INFORMATION
+                } else {
+                    0
+                },
             acl,
         );
         let error = if saved == 0 {
@@ -246,13 +268,52 @@ pub(super) fn connect(
     request: &crate::transport::SshRequest,
     peer: &crate::transport::Participant,
 ) -> io::Result<String> {
+    let (ssh, config) = checked_connection(live, request, peer, false).map_err(|e| e.error)?;
+    let quoted = |path: &Path| format!("'{}'", path.to_string_lossy().replace('\'', "''"));
+    Ok(format!("& {} -F {} {}", quoted(&ssh), quoted(&config), peer.ip))
+}
+
+#[derive(Debug)]
+pub(super) struct ProbeError {
+    pub reason: &'static str,
+    pub port_reachable: Option<bool>,
+    pub ssh_verified: Option<bool>,
+    error: io::Error,
+}
+
+impl From<io::Error> for ProbeError {
+    fn from(error: io::Error) -> Self {
+        Self { reason: "local_setup_failed", port_reachable: None, ssh_verified: None, error }
+    }
+}
+
+impl From<io::ErrorKind> for ProbeError {
+    fn from(kind: io::ErrorKind) -> Self {
+        Self::from(io::Error::from(kind))
+    }
+}
+
+pub(super) fn probe(
+    live: &crate::transport::Membership,
+    request: &crate::transport::SshRequest,
+    peer: &crate::transport::Participant,
+) -> Result<(), ProbeError> {
+    checked_connection(live, request, peer, true).map(|_| ())
+}
+
+fn checked_connection(
+    live: &crate::transport::Membership,
+    request: &crate::transport::SshRequest,
+    peer: &crate::transport::Participant,
+    temporary: bool,
+) -> Result<(PathBuf, PathBuf), ProbeError> {
     let grant = request.grant.as_ref().ok_or(io::ErrorKind::InvalidData)?;
     let root = location(&profile()?)?;
     let slot = filename(&live.key(), &live.node, &peer.node);
     let key = root.join(&slot);
     let public = request.public_key.as_deref().ok_or(io::ErrorKind::InvalidData)?;
     if !regular(&root, true)? || !regular(&key, false)? || public_key(&key)? != public {
-        return Err(io::Error::other("The key for this SSH request is unavailable."));
+        return Err(ProbeError { reason: "key_unavailable", ..io::Error::other("The key for this SSH request is unavailable.").into() });
     }
     let own: std::net::Ipv4Addr = live.own_ip.parse().map_err(io::Error::other)?;
     let target: std::net::Ipv4Addr = peer.ip.parse().map_err(io::Error::other)?;
@@ -271,19 +332,95 @@ pub(super) fn connect(
     {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let certificate = root.join(format!("{slot}.cert.pub"));
-    let known = root.join(format!("{slot}.known"));
+    verify_port(own, target, grant.port)?;
+    let after_port = |error| ProbeError { reason: "local_setup_failed", port_reachable: Some(true), ssh_verified: None, error };
+    let scratch = temporary.then(|| tempfile::Builder::new().prefix("probe-").tempdir_in(&root))
+        .transpose().map_err(after_port)?;
+    let dir = scratch.as_ref().map_or(root.as_path(), |temp| temp.path());
+    let certificate = dir.join(format!("{slot}.cert.pub"));
+    let known = dir.join(format!("{slot}.known"));
     let address = format!("[{}]:{}", target, grant.port);
-    write_connection_file(&certificate, &format!("{}\n", grant.certificate))?;
-    write_connection_file(&known, &format!("{address} {}\n", grant.host_key))?;
-    let ssh = crate::service_control::machine_package()?.join("openssh/ssh.exe");
-    let quoted = |path: &Path| format!("'{}'", path.to_string_lossy().replace('\'', "''"));
-    Ok(format!(
-        "& {} -F none -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=none -o IdentitiesOnly=yes -o {} -o {} -i {} -b {own} -l {} -p {} {target}",
-        quoted(&ssh), quoted(Path::new(&format!("UserKnownHostsFile=\"{}\"", known.display()))),
-        quoted(Path::new(&format!("CertificateFile=\"{}\"", certificate.display()))),
-        quoted(&key), grant.login, grant.port
-    ))
+    write_connection_file(&certificate, &format!("{}\n", grant.certificate)).map_err(after_port)?;
+    write_connection_file(&known, &format!("{address} {}\n", grant.host_key)).map_err(after_port)?;
+    let ssh = crate::service_control::machine_package().map_err(after_port)?.join("openssh/ssh.exe");
+    let config = dir.join(format!("{slot}.conf"));
+    let product = crate::service_control::product().map_err(after_port)?.to_ascii_lowercase();
+    let id = format!("~/.ssh/{product}/{slot}");
+    let pins = match &scratch {
+        Some(temp) => format!("~/.ssh/{product}/{}/{slot}", temp.path().file_name().unwrap().to_string_lossy()),
+        None => id.clone(),
+    };
+    write_client_config(&config, &id, &pins, &grant.login, own, grant.port).map_err(after_port)?;
+    verify_identity(&ssh, &config, target).map_err(|error| match error.kind() {
+        io::ErrorKind::Other | io::ErrorKind::TimedOut => ProbeError {
+            reason: "ssh_verification_failed", port_reachable: Some(true), ssh_verified: Some(false), error,
+        },
+        _ => after_port(error),
+    })?;
+    Ok((ssh, config))
+}
+
+pub(crate) fn verify_identity(ssh: &Path, config: &Path, target: Ipv4Addr) -> io::Result<()> {
+    use std::time::{Duration, Instant};
+    let mut probe = Command::new(ssh)
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["-n", "-T", "-F"])
+        .arg(config)
+        .arg(target.to_string())
+        .arg("exit")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(7);
+    loop {
+        if let Some(status) = probe.try_wait()? {
+            return if status.success() {
+                Ok(())
+            } else {
+                Err(io::Error::other(
+                    "Could not verify this SSH connection with the approved keys.",
+                ))
+            };
+        }
+        if Instant::now() >= deadline {
+            let _ = probe.kill();
+            let _ = probe.wait();
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "The SSH verification timed out.",
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+}
+
+pub(crate) fn write_client_config(
+    file: &Path,
+    id: &str,
+    pins: &str,
+    login: &str,
+    own: Ipv4Addr,
+    port: u16,
+) -> io::Result<()> {
+    write_connection_file(
+        file,
+        &format!(
+            "User {login}\nPort {port}\nBindAddress {own}\nIdentityFile \"{id}\"\nCertificateFile \"{pins}.cert.pub\"\n\
+         UserKnownHostsFile \"{pins}.known\"\nGlobalKnownHostsFile none\nStrictHostKeyChecking yes\n\
+         IdentitiesOnly yes\nBatchMode yes\nConnectTimeout 5\n"
+        ),
+    )
+}
+
+fn verify_port(own: Ipv4Addr, target: Ipv4Addr, port: u16) -> Result<(), ProbeError> {
+    let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None)?;
+    socket.bind(&SocketAddrV4::new(own, 0).into())?;
+    socket.connect_timeout(&SocketAddrV4::new(target, port).into(), std::time::Duration::from_secs(3))
+        .map_err(|error| ProbeError {
+            reason: "port_unreachable", port_reachable: Some(false), ssh_verified: None,
+            error: io::Error::new(error.kind(), "The approved SSH port is unreachable. Check that Uplink is running on the other PC."),
+        })
 }
 
 fn write_connection_file(path: &Path, content: &str) -> io::Result<()> {
@@ -302,12 +439,69 @@ fn forget_at(root: &Path, file: &str, expected: &str) -> io::Result<()> {
     let path = root.join(file);
     if regular(&path, false)? && public_key(&path)? == expected {
         fs::remove_file(path)?;
-        for suffix in [".cert.pub", ".known"] {
+        for suffix in [".cert.pub", ".known", ".conf"] {
             let accessory = root.join(format!("{file}{suffix}"));
             if regular(&accessory, false)? { fs::remove_file(accessory)?; }
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn copied_profile_keeps_peer_identity_and_ignores_global_ssh_settings() {
+    let temp = tempfile::tempdir().unwrap();
+    let config = temp.path().join("peer config");
+    let ip = Ipv4Addr::new(10, 4, 5, 6);
+    write_client_config(
+        &config,
+        "~/.ssh/uplink/fixed.key",
+        "~/.ssh/uplink/fixed.key",
+        "user",
+        Ipv4Addr::new(10, 4, 5, 2),
+        54321,
+    )
+    .unwrap();
+    let output = Command::new("ssh.exe")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["-G", "-F"])
+        .arg(config)
+        .arg(ip.to_string())
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let settings = String::from_utf8(output.stdout)
+        .unwrap()
+        .to_ascii_lowercase();
+    for line in [
+        "port 54321",
+        "user user",
+        "bindaddress 10.4.5.2",
+        "identitiesonly yes",
+        "stricthostkeychecking true",
+        "identityfile ~/.ssh/uplink/fixed.key",
+        "certificatefile ~/.ssh/uplink/fixed.key.cert.pub",
+        "globalknownhostsfile none",
+    ] {
+        assert!(
+            settings.lines().any(|entry| entry == line),
+            "missing {line}"
+        );
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn copying_a_command_checks_the_confirmed_endpoint() {
+    use std::net::{Ipv4Addr, TcpListener};
+    let local = Ipv4Addr::LOCALHOST;
+    let listener = TcpListener::bind((local, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    verify_port(local, local, port).unwrap();
+    let (connection, source) = listener.accept().unwrap();
+    assert_eq!(source.ip(), local);
+    drop((connection, listener));
+    assert!(verify_port(local, local, port).is_err());
 }
 
 #[cfg(test)]

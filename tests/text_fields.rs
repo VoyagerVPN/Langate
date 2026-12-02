@@ -453,6 +453,32 @@ fn a_supported_server_can_receive_ssh_requests_from_the_member_menu() {
 }
 
 #[test]
+fn a_member_can_give_up_received_ssh_access_without_revoking_the_reverse_grant() {
+    let (ui, _) = open();
+    ui.set_joined(true);
+    ui.global::<NetworkUi>().set_live(true);
+    ui.set_members(slint::ModelRc::new(slint::VecModel::from(vec![Member {
+        nick: "Mira".into(),
+        ip: "192.0.2.10".into(),
+        ssh_inbound_access: true,
+        ssh_outbound_access: true,
+        ..Default::default()
+    }])));
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let received = actions.clone();
+    ui.on_ssh_member(move |action, ip| received.borrow_mut().push((action, ip)));
+    for row in [179., 208., 237.] {
+        click(&ui, 355., 148.);
+        click(&ui, 350., row);
+    }
+    assert_eq!(actions.borrow().as_slice(), [
+        ("revoke-incoming".into(), "192.0.2.10".into()),
+        ("copy".into(), "192.0.2.10".into()),
+        ("revoke-outgoing".into(), "192.0.2.10".into()),
+    ]);
+}
+
+#[test]
 fn an_incoming_ssh_request_does_not_block_a_request_in_the_other_direction() {
     let (ui, surface) = open();
     ui.set_joined(true);

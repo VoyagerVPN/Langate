@@ -5089,7 +5089,7 @@ checksum = "6d49784317cd0d1ee7ec5c716dd598ec5b4483ea832a2dced265471cc0f690ae"
 
 [[package]]
 name = "uplink"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "base64",
  "chrono",
@@ -5110,6 +5110,7 @@ dependencies = [
  "sha2",
  "slint",
  "slint-build",
+ "socket2",
  "tempfile",
  "uuid",
  "windows",

@@ -486,7 +486,7 @@ class Networks:
                     raise ApiError(400, "Invalid network avatar") from None
                 db.execute("UPDATE networks SET avatar=?,revision=? WHERE id=?",
                            (packed, hashlib.sha256(packed).hexdigest(), group))
-            elif action in ("role", "transfer", "remove"):
+            elif action in ("role", "set-admin", "set-member", "transfer", "remove"):
                 if not isinstance(value,str) or not re.fullmatch("[a-f0-9]{10}", value):
                     raise ApiError(400, "Invalid participant")
                 member = db.execute("SELECT * FROM members WHERE network=? AND node=?", (group,value)).fetchone()
@@ -504,7 +504,10 @@ class Networks:
                         raise ApiError(403, "Membership revoked")
                     if action == "transfer":
                         db.execute("UPDATE members SET role='member' WHERE session=?", (actor["session"],))
-                    role = "owner" if action == "transfer" else ("member" if member["role"] == "admin" else "admin")
+                    if action == "role":
+                        role = "member" if member["role"] == "admin" else "admin"
+                    else:
+                        role = {"transfer": "owner", "set-admin": "admin", "set-member": "member"}[action]
                     db.execute("UPDATE members SET role=? WHERE session=?", (role, member["session"]))
             else:
                 raise ApiError(400, "Unsupported management action")

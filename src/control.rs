@@ -2,9 +2,12 @@ use std::{io, ptr};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub fn scoped_name(base: &str) -> Vec<u16> {
+    scoped_name_at(base, &crate::settings::path().unwrap_or_default())
+}
+
+fn scoped_name_at(base: &str, path: &std::path::Path) -> Vec<u16> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut hash = DefaultHasher::new();
-    let path = crate::settings::path().unwrap_or_default();
     path.to_string_lossy()
         .replace('/', "\\")
         .to_lowercase()
@@ -34,7 +37,12 @@ pub fn tray_window() -> windows_sys::Win32::Foundation::HWND {
 }
 
 pub fn tray_pid() -> Option<u32> {
-    let tray = tray_window();
+    tray_pid_at(&crate::settings::path().ok()?)
+}
+
+pub fn tray_pid_at(path: &std::path::Path) -> Option<u32> {
+    let class = scoped_name_at("Uplink.Room.Tray.v2", path);
+    let tray = unsafe { FindWindowW(class.as_ptr(), ptr::null()) };
     let mut pid = 0;
     if !tray.is_null() {
         unsafe { GetWindowThreadProcessId(tray, &mut pid); }

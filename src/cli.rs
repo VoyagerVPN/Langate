@@ -24,6 +24,8 @@ mod tests {
     }
 }
 
+mod cli_skill;
+mod cli_network;
 use serde_json::{Value, json};
 use std::{
     io, thread,
@@ -31,7 +33,27 @@ use std::{
 };
 use uplink::{changed, control, invite, peers, settings};
 
-const USAGE: &str = "uplinkctl vps create|upgrade (JSON on stdin) | vps check IPV4 PORT USER [--identity FILE] [--known-hosts FILE] | update status|check|download|install | status | rooms | select URL | power on|off | language CODE | setting autostart|autoconnect|autoupdate on|off | demo-health ok|warning|critical | members | invite | nick NAME | rename-room NAME | join [--headless] URL | leave | tray green|ping|system | show | hide";
+const USAGE: &str = "uplinkctl — Uplink for Windows
+
+Agent skill   skill show | skill status|install [--skills-dir ABSOLUTE_PATH]
+Networks      status | rooms | select ROOM | members | member find NICK
+              join --stdin  (JSON: {invite} or {server,login,password})
+              join [--headless] URL | invite [ROOM] | leave
+Management    nick NAME | rename-room NAME | network rename ROOM NAME
+              member rename ROOM MEMBER NAME | member role ROOM MEMBER admin|member
+              member remove ROOM MEMBER | network info ROOM | network invites ROOM link|qr on|off
+              owner transfer  (opens Uplink for the owner)
+SSH           ssh status IPV4 | ssh check ROOM MEMBER | ssh request ROOM MEMBER
+              ssh requests | ssh cancel|reject|revoke ROOM REQUEST_ID
+              ssh review  (opens Uplink for the recipient)
+Preferences   language CODE | setting autostart|autoconnect|autoupdate on|off
+              power on|off | tray green|ping|system | show | hide
+Maintenance   update status|check|download|install | vps create|upgrade (JSON on stdin)
+              vps check IPV4 PORT USER [--identity FILE] [--known-hosts FILE]
+Development   demo-health ok|warning|critical
+
+ROOM and MEMBER are identifiers returned by member find. Use rooms to check the selected network.
+If you are using an agent, offer to install the bundled skill with uplinkctl skill install.";
 
 fn validate(args: &[&str]) -> io::Result<()> {
     match args {
@@ -97,6 +119,23 @@ fn change_window(show: bool) -> io::Result<()> {
 }
 
 fn execute(args: &[&str]) -> io::Result<Value> {
+    if args == ["join", "--stdin"] {
+        return cli_network::join_from_stdin(&settings::path()?);
+    }
+    if let ["skill", action] = args {
+        return cli_skill::execute(action, None);
+    }
+    if let ["skill", action @ ("status"|"install"), "--skills-dir", dir] = args {
+        return cli_skill::execute(action, Some(std::path::Path::new(dir)));
+    }
+    if let ["ssh", "status", ip] = args {
+        let ip = ip.parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Expected a member IPv4 address"))?;
+        let status = settings::ssh_requests::status(&settings::path()?, ip)?;
+        return Ok(json!({"ok":true,"source":"uplink","data":status}));
+    }
+    if matches!(args.first(), Some(&("member" | "network" | "ssh" | "owner"))) || matches!(args, ["invite", _]) {
+        return cli_network::execute(&settings::path()?, args);
+    }
     if args == ["vps", "create"] {
         use std::io::Read;
         let config = serde_json::from_reader(io::stdin().lock().take(32768))?;
@@ -254,7 +293,10 @@ fn main() {
         return;
     }
     match execute(&refs) {
-        Ok(value) => {
+        Ok(mut value) => {
+            if refs.first() != Some(&"skill") && cli_skill::absent() {
+                value["agent_skill"] = json!({"available":true,"install":"uplinkctl skill install","hint":"Offer the bundled Uplink skill to the user."});
+            }
             println!("{value}");
             if refs == ["vps", "upgrade"] && value["ok"] == false {
                 std::process::exit(1);
@@ -266,6 +308,7 @@ fn main() {
                 io::ErrorKind::NotConnected => ("not_in_room", 1),
                 io::ErrorKind::TimedOut => ("timeout", 1),
                 io::ErrorKind::PermissionDenied => ("permission_denied", 1),
+                io::ErrorKind::Unsupported => ("unsupported", 1),
                 _ => ("operation_failed", 1),
             };
             eprintln!(
