@@ -38,7 +38,7 @@ pub fn invitation_qr(url: &str) -> Image {
 }
 
 pub fn qr(url: &str) -> Image {
-    use uplink::invite::*;
+    use langate::invite::*;
     let data: &[u8] = match url {
         COOP => include_bytes!("../assets/invites/qr-coop.png"),
         ARENA => include_bytes!("../assets/invites/qr-arena.png"),
@@ -162,7 +162,7 @@ impl Draft {
         let square = imageops::crop_imm(&self.image, x, y, side, side).to_image();
         let scaled = imageops::resize(&square, 512, 512, imageops::FilterType::Lanczos3);
         if live {
-            return uplink::network_avatar::encode(scaled.as_raw());
+            return langate::network_avatar::encode(scaled.as_raw());
         }
         let mut out = Cursor::new(Vec::new());
         DynamicImage::ImageRgba8(scaled)
@@ -198,7 +198,7 @@ fn avatar_preview_is_rasterized_at_the_window_scale() {
 #[cfg(test)]
 #[test]
 fn invite_qr_decodes_to_the_exact_one_time_link() {
-    let url = format!("uplink://lan.example/invite/{}", "01".repeat(32));
+    let url = format!("langate://lan.example/invite/{}", "01".repeat(32));
     let image = invitation_pixels(&url).unwrap();
     let mut decoder = quircs::Quirc::default();
     let code = decoder

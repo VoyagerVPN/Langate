@@ -8,7 +8,7 @@ fn run() -> io::Result<i32> {
         .and_then(|root| root.file_name())
         .and_then(|name| name.to_str())
         .ok_or(io::ErrorKind::InvalidData)?;
-    let target = uplink::updates::installed_client(product)?.with_file_name("uplinkctl.exe");
+    let target = langate::updates::installed_client(product)?.with_file_name("langatectl.exe");
     let status = process::Command::new(target)
         .args(env::args_os().skip(1))
         .status()?;
@@ -17,7 +17,7 @@ fn run() -> io::Result<i32> {
 
 fn main() {
     process::exit(run().unwrap_or_else(|error| {
-        eprintln!("Could not launch the installed Uplink CLI: {error}");
+        eprintln!("Could not launch the installed Langate CLI: {error}");
         1
     }));
 }

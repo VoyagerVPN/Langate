@@ -31,7 +31,7 @@ unsafe extern "system" fn control(code: u32, _: u32, _: *mut c_void, _: *mut c_v
     match code {
         SERVICE_CONTROL_STOP | SERVICE_CONTROL_SHUTDOWN => STOP.store(true, Ordering::Release),
         SERVICE_CONTROL_INTERROGATE => (),
-        uplink::service_control::RESTORE_SSH => RESTORE_SSH.store(true, Ordering::Release),
+        langate::service_control::RESTORE_SSH => RESTORE_SSH.store(true, Ordering::Release),
         _ => return ERROR_CALL_NOT_IMPLEMENTED,
     }
     0
@@ -87,7 +87,7 @@ impl Engine {
                 return Err(io::Error::last_os_error());
             }
         }
-        let mut process = Command::new(directory.join("uplink-engine.exe"))
+        let mut process = Command::new(directory.join("langate-engine.exe"))
             .current_dir(directory)
             .env_clear()
             .env(
@@ -143,7 +143,7 @@ fn serve(handle: SERVICE_STATUS_HANDLE) -> io::Result<()> {
                     .arg(STANDARD.encode(script))
                     .env(
                         "UPLINK_SERVICE_PRODUCT",
-                        uplink::service_control::product()?,
+                        langate::service_control::product()?,
                     )
                     .env("UPLINK_SERVICE_BINARY", &executable)
                     .current_dir(directory)
@@ -155,7 +155,7 @@ fn serve(handle: SERVICE_STATUS_HANDLE) -> io::Result<()> {
                     .ok();
             }
         }
-        let desired = uplink::tunnel_profile::loaded()?;
+        let desired = langate::tunnel_profile::loaded()?;
         if previous != desired {
             if engine.is_none() {
                 engine = Some(Engine::start(directory)?);
@@ -223,15 +223,15 @@ unsafe extern "system" fn service_main(argc: u32, argv: *mut *mut u16) {
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if let [flag, id] = args.as_slice() && flag == "--restore-approved-ssh" {
-        std::process::exit(i32::from(uplink::ssh_host::serve_restored_admin(id).is_err()));
+        std::process::exit(i32::from(langate::ssh_host::serve_restored_admin(id).is_err()));
     }
     if let [flag, port, nonce, spec] = args.as_slice()
         && flag == "--ssh-host"
     {
-        let result = uplink::ssh_host::serve(port, nonce, spec);
+        let result = langate::ssh_host::serve(port, nonce, spec);
         std::process::exit(i32::from(result.is_err()));
     }
-    let mut name: Vec<u16> = uplink::service_control::NAME
+    let mut name: Vec<u16> = langate::service_control::NAME
         .encode_utf16()
         .chain(Some(0))
         .collect();

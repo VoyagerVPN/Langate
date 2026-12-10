@@ -13,7 +13,7 @@ mod update_window;
 use network_window::bind_network;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::{io, path::Path, rc::Rc};
-use uplink::{changed, invite, peers, settings};
+use langate::{changed, invite, peers, settings};
 
 slint::include_modules!();
 
@@ -54,7 +54,7 @@ fn members(
     policy: &settings::Policy,
     by_ping: bool,
     descending: bool,
-    live: Option<&uplink::transport::Membership>,
+    live: Option<&langate::transport::Membership>,
 ) -> ModelRc<Member> {
     participants.retain(|p| !policy.removed.iter().any(|ip| ip == p.ip));
     participants.sort_by(|a, b| {
@@ -85,7 +85,7 @@ fn members(
                         .find(|r| r.requester == live.node && r.recipient == peer.node);
                     let inbound = incoming.filter(|r| r.state == "granted");
                     let outbound = outgoing.filter(|r| r.state == "granted");
-                    let deadline = |request: Option<&uplink::transport::SshRequest>| {
+                    let deadline = |request: Option<&langate::transport::SshRequest>| {
                         request.and_then(|r| r.grant.as_ref())
                             .and_then(|grant| grant.expires_at)
                             .map_or(0, |seconds| seconds.max(0).saturating_mul(1000))
@@ -170,7 +170,7 @@ fn apply_rooms(ui: &RoomWindow, rooms: Vec<settings::Room>) {
     net.set_ssh_request_supported(
         live.is_some_and(|member| member.ssh_supported && member.ssh_key_requests),
     );
-    net.set_bundled_server_revision(i32::from(uplink::vps::server_revision()));
+    net.set_bundled_server_revision(i32::from(langate::vps::server_revision()));
     if rooms
         .first()
         .is_none_or(|r| r.live.is_none() || r.url != ui.get_invite_url().as_str() || !r.manages())
@@ -351,7 +351,7 @@ fn start_join(
             let net = ui.global::<NetworkUi>();
             if let Err(error) = &result {
                 let message =
-                    uplink::i18n::error_message(&ui.get_language_code(), &error.to_string())
+                    langate::i18n::error_message(&ui.get_language_code(), &error.to_string())
                         .to_owned();
                 net.set_join_failure(message.into());
             }
@@ -376,7 +376,7 @@ fn apply_room_change(ui: &RoomWindow, rooms: Vec<settings::Room>) {
     ui.set_adding_network(false);
     ui.set_pending_link("".into());
     ui.set_error("".into());
-    uplink::control::refresh_tray_icon();
+    langate::control::refresh_tray_icon();
 }
 
 fn apply_options(ui: &RoomWindow, options: settings::Options, autostart: bool) {
@@ -391,15 +391,15 @@ fn apply_language(ui: &RoomWindow, code: &str) {
     if ui.get_language_code() == code {
         return;
     }
-    if let Some(&(_, name)) = uplink::i18n::LANGUAGES.iter().find(|&&(id, _)| id == code) {
-        slint::select_bundled_translation(code).expect("bundled Uplink language");
+    if let Some(&(_, name)) = langate::i18n::LANGUAGES.iter().find(|&&(id, _)| id == code) {
+        slint::select_bundled_translation(code).expect("bundled Langate language");
         ui.set_language_code(code.into());
         ui.set_language_name(name.into());
     }
 }
 
 fn show_error(ui: &RoomWindow, error: io::Error) {
-    ui.set_error(uplink::i18n::error_message(&ui.get_language_code(), &error.to_string()).into());
+    ui.set_error(langate::i18n::error_message(&ui.get_language_code(), &error.to_string()).into());
 }
 
 fn request_update_focus(window: &RoomWindow) -> Result<(), slint::EventLoopError> {
@@ -449,7 +449,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let update = window.global::<UpdateUi>();
     update.set_version(env!("CARGO_PKG_VERSION").into());
     window.set_languages(ModelRc::new(VecModel::from(
-        uplink::i18n::LANGUAGES
+        langate::i18n::LANGUAGES
             .iter()
             .map(|&(code, name)| LanguageChoice {
                 code: code.into(),
@@ -528,25 +528,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     apply_options(
         &window,
         settings::options(&path)?,
-        uplink::startup::enabled()?,
+        langate::startup::enabled()?,
     );
     let weak = window.as_weak();
     let prefs = path.clone();
     window.on_change_option(move |key, value| {
         let Some(ui) = weak.upgrade() else { return };
         let result = settings::set_option(&prefs, &key, value).and_then(|()| {
-            apply_options(&ui, settings::options(&prefs)?, uplink::startup::enabled()?);
+            apply_options(&ui, settings::options(&prefs)?, langate::startup::enabled()?);
             if key == "autoupdate" && value {
-                let _ = uplink::control::send(uplink::control::UPDATE_AUTO);
+                let _ = langate::control::send(langate::control::UPDATE_AUTO);
             }
-            uplink::control::refresh_tray_icon();
+            langate::control::refresh_tray_icon();
             Ok(())
         });
         match result {
             Ok(()) => ui.set_error("".into()),
             Err(e) => {
                 if let (Ok(options), Ok(autostart)) =
-                    (settings::options(&prefs), uplink::startup::enabled())
+                    (settings::options(&prefs), langate::startup::enabled())
                 {
                     apply_options(&ui, options, autostart);
                 }
@@ -671,7 +671,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     settings::rooms(&refresh_path)?,
                     settings::options(&refresh_path)?,
                     settings::language(&refresh_path)?,
-                    uplink::startup::enabled()?,
+                    langate::startup::enabled()?,
                 ))
             })();
             let inbox = refresh_path.clone();
@@ -701,12 +701,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 fn main() {
     if let Err(e) = run() {
-        let msg = uplink::i18n::launch_error(&e);
+        let msg = langate::i18n::launch_error(&e);
         unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
                 std::ptr::null_mut(),
                 msg.as_ptr(),
-                windows_sys::core::w!("Uplink"),
+                windows_sys::core::w!("Langate"),
                 0x10,
             );
         }
@@ -747,7 +747,7 @@ mod tests {
             std::fs::write(&file, serde_json::json!({"rooms":[url],"live":{url:live}}).to_string()).unwrap();
             apply_rooms(&ui, settings::rooms(&file).unwrap());
         };
-        let revision = uplink::vps::server_revision();
+        let revision = langate::vps::server_revision();
         sync("other.example", "available", revision);
         assert!(vps_ui.get_waiting_for_network());
         sync("qa.example", "sync_failed", revision);

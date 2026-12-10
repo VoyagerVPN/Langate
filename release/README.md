@@ -1,13 +1,13 @@
 # Release approval
 
-Write release notes in English for people who use Uplink. Group changes by what users can do, explain any action they need to take, and mention limitations that affect the release. Keep draft, tag, package version, signed notes, and the installer together.
+Write release notes in English for people who use Langate. Group changes by what users can do, explain any action they need to take, and mention limitations that affect the release. Keep draft, tag, package version, signed notes, and the installer together.
 
 ## Changelog format
 
 Starting with 0.1.2, maintain one file per version in `release/notes/`. Add an entry when a change is ready to ship. The GitHub release and the in-app update dialog use the same approved text from this file.
-The signed manifest includes earlier version files from this directory. Uplink displays the notes for versions newer than the installed client up to the offered version.
+The signed manifest includes earlier version files from this directory. Langate displays the notes for versions newer than the installed client up to the offered version.
 
-Group entries by where people will notice the change. Use `## 🧩 Features` for major capabilities that give people a new way to use Uplink, `## 🖥️ UI` for windows, dialogs and tray controls, `## 🌐 Net` for joining, invitations and connections, and `## 🛠️ For server owners` for operating an instance. Always keep the category order Features → UI → Net → For server owners. Omit empty sections and put the most important entry first within each section.
+Group entries by where people will notice the change. Use `## 🧩 Features` for major capabilities that give people a new way to use Langate, `## 🖥️ UI` for windows, dialogs and tray controls, `## 🌐 Net` for joining, invitations and connections, and `## 🛠️ For server owners` for operating an instance. Always keep the category order Features → UI → Net → For server owners. Omit empty sections and put the most important entry first within each section.
 
 Start each entry with **✦ New** for a new capability, **↻ Changed** for a change in existing behavior, or **✓ Fixed** for a resolved problem. Follow the label with an em dash and one short sentence. Put each entry on one line with a blank line between entries. The symbol serves as its bullet in both GitHub and the app.
 
@@ -23,6 +23,6 @@ The original publisher key resides in the current user's Microsoft Software Key 
 
 ## Diagnose an update failure
 
-The installer writes its result, version, stage, and available error code to the Windows Application log under `Uplink Setup` (event ID 1000). This works when an older Uplink client launches the installer. Read the event data for the diagnostic line.
+The installer writes its result, version, stage, and available error code to the Windows Application log under `Langate Setup` (event ID 1000). This works when an older Langate client launches the installer. Read the event data for the diagnostic line.
 
-The Uplink client also writes an `update.log` beside its profile. This includes installer launch, process exit, and failures locating, verifying or launching the new client. Both logs omit installer paths and credentials.
+The Langate client also writes an `update.log` beside its profile. This includes installer launch, process exit, and failures locating, verifying or launching the new client. Both logs omit installer paths and credentials.

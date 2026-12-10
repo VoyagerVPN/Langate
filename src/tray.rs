@@ -64,7 +64,7 @@ fn icon_data(window: HWND, icon: HICON) -> NOTIFYICONDATAW {
         uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP,
         ..Default::default()
     };
-    for (dst, ch) in data.szTip.iter_mut().zip("Uplink".encode_utf16()) {
+    for (dst, ch) in data.szTip.iter_mut().zip("Langate".encode_utf16()) {
         *dst = ch;
     }
     data
@@ -154,7 +154,7 @@ pub fn install() -> io::Result<Tray> {
         let window = CreateWindowExW(
             WS_EX_TOOLWINDOW,
             class.lpszClassName,
-            w!("Uplink Tray"),
+            w!("Langate Tray"),
             WS_POPUP,
             0,
             0,
@@ -195,7 +195,7 @@ pub fn light_taskbar() -> bool {
 }
 
 fn ping_icon(ms: Option<u32>) -> usize {
-    match uplink::peers::signal_bars(ms) {
+    match langate::peers::signal_bars(ms) {
         3 => 1,
         2 => 5,
         1 => 6,

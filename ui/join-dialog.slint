@@ -60,7 +60,7 @@ export component JoinDialog inherits DialogFrame {
     if !root.show-steps && root.error != "": DialogError { text: root.error; }
     if root.show-steps: VerticalLayout {
         spacing: 5px;
-        for title[index] in [@tr("Check network access"), @tr("Start the Uplink network service"), @tr("Confirm membership"), @tr("Get a virtual IP address")]: DialogStep {
+        for title[index] in [@tr("Check network access"), @tr("Start the Langate network service"), @tr("Confirm membership"), @tr("Get a virtual IP address")]: DialogStep {
             caption: title;
             current: index + 1 == NetworkUi.join-step;
             complete: index + 1 < NetworkUi.join-step;

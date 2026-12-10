@@ -3,10 +3,10 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use windows_sys::Win32::System::Threading::*;
 
 pub fn listen() -> io::Result<OwnedHandle> {
-    named("Local\\Uplink.Room.Changed.v2")
+    named("Local\\Langate.Room.Changed.v2")
 }
 pub fn listen_update() -> io::Result<OwnedHandle> {
-    named("Local\\Uplink.Update.Changed.v1")
+    named("Local\\Langate.Update.Changed.v1")
 }
 pub fn notify_update() -> io::Result<()> {
     let event = listen_update()?;

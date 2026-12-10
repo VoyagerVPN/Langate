@@ -16,7 +16,7 @@ impl Platform for Desktop {
         Ok(self.0.clone())
     }
     fn clipboard_text(&self, _: Clipboard) -> Option<String> {
-        Some("uplink://join/after-hours".into())
+        Some("langate://join/after-hours".into())
     }
 }
 
@@ -143,7 +143,7 @@ fn avatar_save_stays_reachable_with_a_long_error_at_high_dpi() {
     });
     for (language, scale) in [("ru", 1.25), ("en", 1.5)] {
         slint::select_bundled_translation(language).unwrap();
-        let message = uplink::i18n::error_message(language, "The server upload limit is too low for this avatar.");
+        let message = langate::i18n::error_message(language, "The server upload limit is too low for this avatar.");
         network.set_error(format!("{message} ").repeat(16).into());
         ui.window().dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
         let width = (388. * scale) as usize;
@@ -291,7 +291,7 @@ fn russian_paste_in_invitation_input() {
         text: Key::Control.into(),
     });
     key(&ui, Key::Return);
-    assert_eq!(submitted.borrow().as_str(), "uplink://join/after-hours");
+    assert_eq!(submitted.borrow().as_str(), "langate://join/after-hours");
 }
 
 #[test]
@@ -318,7 +318,7 @@ fn settings_nickname_starts_editing_at_the_end_and_escape_discards_changes() {
     key(&ui, "М");
     ui.window().dispatch_event(WindowEvent::KeyReleased { text: Key::Control.into() });
     key(&ui, Key::Return);
-    assert_eq!(ui.get_nickname(), "Ranazyuplink://join/after-hours");
+    assert_eq!(ui.get_nickname(), "Ranazylangate://join/after-hours");
     assert!(!ui.get_editing());
 }
 
@@ -754,7 +754,7 @@ fn credentials_submit_server_name_and_secret_from_the_native_form() {
     click(&ui, 5., 5.);
     assert!(ui.get_adding_network());
     net.set_join_step(2);
-    net.set_join_failure("Invalid Uplink network profile".into());
+    net.set_join_failure("Invalid Langate network profile".into());
     net.set_joining(false);
     platform::update_timers_and_animations();
     let mut pixels = vec![slint::Rgb8Pixel::default(); 388 * 540];
@@ -798,7 +798,7 @@ fn version_opens_release_notes_without_starting_download() {
     key(&ui, Key::Return);
     assert!(update.get_dialog_open(), "Enter reopens release notes from the restored version button");
     key(&ui, Key::Escape);
-    click(&ui, 148., 29.);
+    click(&ui, 166., 29.);
     assert!(update.get_dialog_open() && !update.get_history_open(), "The adjacent icon opens the offered update");
 }
 
@@ -809,7 +809,7 @@ fn release_history_scrolls_by_keyboard_without_a_focus_frame() {
     let version = env!("CARGO_PKG_VERSION");
     update.set_version(version.into());
     update.set_installed_notes(slint::ModelRc::new(slint::VecModel::from(update_notes::parse(
-        &uplink::updates::installed_notes(version),
+        &langate::updates::installed_notes(version),
     ))));
 
     click(&ui, 120., 29.);
@@ -841,7 +841,7 @@ fn completing_welcome_points_to_the_history_and_manual_checks_live_in_settings()
     update.set_version(version.into());
     update.set_channel_available(true);
     update.set_installed_notes(slint::ModelRc::new(slint::VecModel::from(update_notes::parse(
-        &uplink::updates::installed_notes(version),
+        &langate::updates::installed_notes(version),
     ))));
     let checks = Rc::new(RefCell::new(0));
     let invoke_check = checks.clone();
@@ -997,7 +997,7 @@ fn update_warning_explains_the_failure_and_waits_for_explicit_retry() {
         *received.borrow_mut() += 1;
         weak.upgrade().unwrap().global::<UpdateUi>().set_phase(UpdatePhase::Checking);
     });
-    click(&ui, 148., 29.);
+    click(&ui, 166., 29.);
     assert!(update.get_dialog_open());
     assert_eq!(*checks.borrow(), 0);
     assert!(update.get_failure_detail().contains("подтвердите запрос Windows"));
@@ -1091,7 +1091,7 @@ fn run_server_upgrade_from_network_menu(saved_access: bool) {
         [("Ranazy", 2, 28), ("Mira", 3, 37), ("Orbit", 4, 62), ("Bishop", 5, 0)]
             .into_iter().map(|(nick, id, ms)| Member {
                 nick: nick.into(), ip: format!("10.42.7.{id}").into(), own: id == 2, creator: id == 2,
-                ping: PingReading { bars: uplink::peers::signal_bars((ms > 0).then_some(ms)), ms: ms as i32 },
+                ping: PingReading { bars: langate::peers::signal_bars((ms > 0).then_some(ms)), ms: ms as i32 },
                 ..Default::default()
             }).collect::<Vec<_>>()
     )));
@@ -1102,7 +1102,7 @@ fn run_server_upgrade_from_network_menu(saved_access: bool) {
     network.set_server_revision(2);
     network.set_bundled_server_revision(3);
     let wizard = ui.global::<VpsUi>();
-    wizard.on_check(|field, value| uplink::vps::field_error(&field, &value).into());
+    wizard.on_check(|field, value| langate::vps::field_error(&field, &value).into());
     wizard.on_has_upgrade_access(move |server| {
         assert_eq!(server, "lan.example");
         saved_access
@@ -1302,7 +1302,7 @@ fn a_server_update_notification_opens_the_vps_dialog_for_that_server() {
 fn create_from_wizard(proxy: bool) {
     let (ui, surface) = open();
     let wizard = ui.global::<VpsUi>();
-    wizard.on_check(|field, value| uplink::vps::field_error(&field, &value).into());
+    wizard.on_check(|field, value| langate::vps::field_error(&field, &value).into());
     let calls = Rc::new(RefCell::new(Vec::new()));
     let seen = calls.clone();
     wizard.on_install(move |name,ip,port,user,password,key,host,bind,udp| {

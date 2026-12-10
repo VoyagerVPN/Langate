@@ -179,8 +179,8 @@ component Preference inherits Rectangle {
 export component RoomWindow inherits Window {
     // Стандартная подложка Slint видна по краям пользовательских подсказок.
     init => { Palette.color-scheme = ColorScheme.dark; }
-    title: "Uplink"; no-frame: true;
-    icon: @image-url("../assets/icon/uplink.png");
+    title: "Langate"; no-frame: true;
+    icon: @image-url("../assets/icon/langate.png");
     min-width: 388px; max-width: 388px;
     min-height: 540px; max-height: 540px;
     background: #151618;
@@ -298,7 +298,7 @@ export component RoomWindow inherits Window {
         root.change-option(key, value);
     }
     callback change-option(string, bool);
-    property <string> status-text: !power-on ? @tr("Uplink is off") : health == "starting" ? @tr("Waiting for the network adapter…") : health == "critical" ? @tr("Network adapter unavailable") : health == "warning" ? @tr("Server connection is unstable") : @tr("Uplink is on");
+    property <string> status-text: !power-on ? @tr("Langate is off") : health == "starting" ? @tr("Waiting for the network adapter…") : health == "critical" ? @tr("Network adapter unavailable") : health == "warning" ? @tr("Server connection is unstable") : @tr("Langate is on");
     property <color> status-color: !power-on || health == "starting" ? #91969f : health == "critical" ? #f07474 : health == "warning" ? #f2a94e : #bfec70;
     private property <length> top-inset: 8px;
     private property <length> title-bar-height: 34px;
@@ -316,8 +316,8 @@ export component RoomWindow inherits Window {
                 width: brand.preferred-width + 4px;
                 brand := HorizontalLayout {
                     spacing: 8px;
-                    Image { width: 22px; source: @image-url("../assets/icon/uplink.png"); }
-                    Label { text: "Uplink"; font-weight: 600; font-size: 16px; }
+                    Image { width: 22px; source: @image-url("../assets/icon/langate.png"); }
+                    Label { text: "Langate"; font-weight: 600; font-size: 16px; }
                 }
             }
             update-header := UpdateHeader { history-invoked => { root.version-tip-pending = false; } }
@@ -325,7 +325,7 @@ export component RoomWindow inherits Window {
             HorizontalLayout { padding-top: 2px; padding-bottom: 2px; spacing: 3px;
             Action {
                 width: 30px; icon-only: true;
-                caption: root.status-text + (root.power-on ? ". " + @tr("Turn off Uplink") : ". " + @tr("Turn on Uplink"));
+                caption: root.status-text + (root.power-on ? ". " + @tr("Turn off Langate") : ". " + @tr("Turn on Langate"));
                 glyph: @image-url("../assets/icon/power.svg"); glyph-color: root.status-color;
                 invoked => { root.change-option("power", !root.power-on); }
             }
@@ -336,7 +336,7 @@ export component RoomWindow inherits Window {
                 }
             }
             IconTrigger { width: 30px;
-                caption: @tr("Uplink settings");
+                caption: @tr("Langate settings");
                 active: root.settings-open;
                 glyph-size: 18px; glyph: @image-url("../assets/icon/sliders.svg"); idle-glyph-color: #b9bdc3;
                 invoked => { NetworkUi.panel="";root.settings-open = !root.settings-open; root.error = ""; }
@@ -447,7 +447,7 @@ export component RoomWindow inherits Window {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 accessible-role: button;
-                accessible-label: @tr("Turn on Uplink");
+                accessible-label: @tr("Turn on Langate");
                 function activate() { root.change-option("power", true); }
                 accessible-action-default => { self.activate(); }
                 key-pressed(event) => {
@@ -462,7 +462,7 @@ export component RoomWindow inherits Window {
                 }
                 Label {
                     x: 0px; y: 88px; width: parent.width; height: 20px;
-                    text: @tr("Uplink is off"); horizontal-alignment: center;
+                    text: @tr("Langate is off"); horizontal-alignment: center;
                     color: hit.has-hover || reconnect.show-focus ? #d2d5d9 : #a2a7af;
                 }
                 hit := TouchArea {
@@ -791,7 +791,7 @@ export component RoomWindow inherits Window {
         triggered => { root.version-tip-pending = false; }
     }
     if root.welcome-open: DialogFrame {
-        card-width: 325px; title: @tr("Welcome to Uplink"); show-close: false;
+        card-width: 325px; title: @tr("Welcome to Langate"); show-close: false;
         Label { text: @tr("Enter a nickname. You can change it later in Settings."); color: #a7abb2; wrap: word-wrap; }
         welcome-name := TextField {
             field-name: @tr("Nickname"); clearable: false;

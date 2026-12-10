@@ -5,12 +5,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const SKILL: &str = include_str!("../skills/uplink/SKILL.md");
+const SKILL: &str = include_str!("../skills/langate/SKILL.md");
 
 fn file(skills_dir: Option<&Path>) -> io::Result<PathBuf> {
     if let Some(dir) = skills_dir {
         return if dir.is_absolute() {
-            Ok(dir.join("uplink/SKILL.md"))
+            Ok(dir.join("langate/SKILL.md"))
         } else {
             Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -24,7 +24,7 @@ fn file(skills_dir: Option<&Path>) -> io::Result<PathBuf> {
         .or_else(|| env::home_dir().map(|p| p.join(".codex")))
         .filter(|p| p.is_absolute())
         .ok_or_else(|| io::Error::other("Cannot locate the active Codex profile"))?;
-    Ok(home.join("skills/uplink/SKILL.md"))
+    Ok(home.join("skills/langate/SKILL.md"))
 }
 
 pub fn absent() -> bool {
@@ -47,7 +47,7 @@ pub fn execute(action: &str, skills_dir: Option<&Path>) -> io::Result<Value> {
         fs::create_dir_all(dir)?;
         use std::os::windows::fs::MetadataExt;
         if fs::symlink_metadata(dir)?.file_attributes() & 0x400 != 0 {
-            return Err(io::Error::other("The uplink skill directory is redirected"));
+            return Err(io::Error::other("The langate skill directory is redirected"));
         }
         if !path.try_exists()? {
             let mut staging = tempfile::NamedTempFile::new_in(dir)?;
@@ -65,7 +65,7 @@ pub fn execute(action: &str, skills_dir: Option<&Path>) -> io::Result<Value> {
     if action == "install" && !current {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
-            "A different Uplink skill already exists. Your file was preserved.",
+            "A different Langate skill already exists. Your file was preserved.",
         ));
     }
     Ok(json!({"ok":true,"data":{"installed":installed,"matches_bundle":current,"path":path}}))

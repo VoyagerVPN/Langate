@@ -57,8 +57,8 @@ msgstr "Скопировать IP {}: {}"
 msgid "Network creator"
 msgstr "Создатель сети"
 
-msgid "Uplink is off"
-msgstr "Uplink отключён"
+msgid "Langate is off"
+msgstr "Langate отключён"
 
 msgid "Network adapter unavailable"
 msgstr "Сетевой адаптер недоступен"
@@ -69,8 +69,8 @@ msgstr "Ожидание сетевого адаптера…"
 msgid "Server connection is unstable"
 msgstr "Связь с сервером нестабильна"
 
-msgid "Uplink is on"
-msgstr "Uplink включён"
+msgid "Langate is on"
+msgstr "Langate включён"
 
 msgid "Back to home"
 msgstr "На главный экран"
@@ -90,11 +90,11 @@ msgstr "Ник"
 msgid "Edit nickname"
 msgstr "Изменить ник"
 
-msgid "Turn off Uplink"
-msgstr "Выключить Uplink"
+msgid "Turn off Langate"
+msgstr "Выключить Langate"
 
-msgid "Turn on Uplink"
-msgstr "Включить Uplink"
+msgid "Turn on Langate"
+msgstr "Включить Langate"
 
 msgid "Back"
 msgstr "Назад"
@@ -168,8 +168,8 @@ msgstr "{} мс"
 msgid "Language"
 msgstr "Язык"
 
-msgid "Uplink tray menu"
-msgstr "Меню Uplink"
+msgid "Langate tray menu"
+msgstr "Меню Langate"
 
 msgid "Tray icon"
 msgstr "Значок в трее"
@@ -180,16 +180,16 @@ msgstr "Зелёный"
 msgid "Windows theme"
 msgstr "Тема Windows"
 
-msgid "Quit Uplink"
-msgstr "Выйти из Uplink"
+msgid "Quit Langate"
+msgstr "Выйти из Langate"
 
 msgctxt "native"
-msgid "Cannot open Uplink."
-msgstr "Не удалось открыть Uplink."
+msgid "Cannot open Langate."
+msgstr "Не удалось открыть Langate."
 
 msgctxt "native"
-msgid "Uplink is not running"
-msgstr "Uplink не запущен"
+msgid "Langate is not running"
+msgstr "Langate не запущен"
 
 msgctxt "native"
 msgid "Unknown invitation"
@@ -208,8 +208,8 @@ msgid "You are not a member of a network"
 msgstr "Вы не состоите в сети"
 
 msgctxt "native"
-msgid "Cannot find uplink.exe for startup"
-msgstr "Не найден uplink.exe для автозапуска"
+msgid "Cannot find langate.exe for startup"
+msgstr "Не найден langate.exe для автозапуска"
 
 msgctxt "native"
 msgid "Settings directory unavailable"
@@ -275,8 +275,8 @@ msgstr "Присоединиться"
 
 msgid "Paste an invitation link"
 msgstr "Вставьте ссылку-приглашение"
-msgid "Uplink settings"
-msgstr "Настройки Uplink"
+msgid "Langate settings"
+msgstr "Настройки Langate"
 
 msgid "Administrator"
 msgstr "Администратор"
@@ -447,23 +447,23 @@ msgctxt "native"
 msgid "Too many login attempts"
 msgstr "Слишком много попыток входа. Повторите через минуту."
 
-msgid "Uplink Setup"
-msgstr "Установка Uplink"
+msgid "Langate Setup"
+msgstr "Установка Langate"
 
-msgid "Uplink removed"
-msgstr "Uplink удалён"
+msgid "Langate removed"
+msgstr "Langate удалён"
 
-msgid "Uplink is ready"
-msgstr "Uplink готов"
+msgid "Langate is ready"
+msgstr "Langate готов"
 
-msgid "Remove Uplink?"
-msgstr "Удалить Uplink?"
+msgid "Remove Langate?"
+msgstr "Удалить Langate?"
 
-msgid "Update Uplink"
-msgstr "Обновить Uplink"
+msgid "Update Langate"
+msgstr "Обновить Langate"
 
-msgid "Install Uplink"
-msgstr "Установить Uplink"
+msgid "Install Langate"
+msgstr "Установить Langate"
 
 msgid "Your networks and settings are kept."
 msgstr "Ваши сети и настройки сохранятся."
@@ -502,8 +502,8 @@ msgid "Another setup is running."
 msgstr "Уже запущен другой установщик."
 
 
-msgid "Open Uplink"
-msgstr "Открыть Uplink"
+msgid "Open Langate"
+msgstr "Открыть Langate"
 
 msgid "Uninstall"
 msgstr "Удалить"
@@ -512,8 +512,8 @@ msgid "Connect"
 msgstr "Подключить"
 
 msgctxt "native"
-msgid "Paste an invitation from your Uplink server."
-msgstr "Вставьте ссылку-приглашение своего сервера Uplink."
+msgid "Paste an invitation from your Langate server."
+msgstr "Вставьте ссылку-приглашение своего сервера Langate."
 
 msgid "Choose installation folder"
 msgstr "Выбрать папку установки"
@@ -522,27 +522,27 @@ msgctxt "native"
 msgid "Could not open the folder picker."
 msgstr "Не удалось открыть выбор папки."
 
-msgid "Reinstall Uplink"
-msgstr "Переустановить Uplink"
+msgid "Reinstall Langate"
+msgstr "Переустановить Langate"
 
 msgid "Reinstall"
 msgstr "Переустановить"
 
 
 
-msgid "Roll back Uplink"
-msgstr "Откатить Uplink"
+msgid "Roll back Langate"
+msgstr "Откатить Langate"
 
 msgid "Roll back"
 msgstr "Откатить"
 
-msgid "Close Uplink?"
-msgstr "Закрыть Uplink?"
+msgid "Close Langate?"
+msgstr "Закрыть Langate?"
 
 msgid "Close and continue"
 msgstr "Закрыть и продолжить"
 
-msgid "Uplink is running. Close it to continue."
+msgid "Langate is running. Close it to continue."
 msgstr "Чтобы продолжить, нужно закрыть приложение."
 
 msgid "Local data removed."
@@ -559,8 +559,8 @@ msgid "Could not finish"
 msgstr "Не удалось завершить операцию"
 
 msgctxt "native"
-msgid "Uplink files are in use."
-msgstr "Файлы Uplink заняты другим процессом."
+msgid "Langate files are in use."
+msgstr "Файлы Langate заняты другим процессом."
 
 msgctxt "native"
 msgid "Check access to the installation folder."
@@ -569,17 +569,17 @@ msgstr "Проверьте доступ к папке установки."
 msgid "What’s new in {}"
 msgstr "Что нового в {}"
 
-msgid "Uplink updates"
-msgstr "Обновления Uplink"
+msgid "Langate updates"
+msgstr "Обновления Langate"
 
-msgid "Download Uplink {}"
-msgstr "Скачать Uplink {}"
+msgid "Download Langate {}"
+msgstr "Скачать Langate {}"
 
 msgid "Update {}: notes and installation"
 msgstr "Обновление {}: изменения и установка"
 
-msgid "Downloading Uplink {} · {}%"
-msgstr "Загрузка Uplink {} · {}%"
+msgid "Downloading Langate {} · {}%"
+msgstr "Загрузка Langate {} · {}%"
 
 msgid "Checking for updates…"
 msgstr "Проверяем обновления…"
@@ -587,8 +587,8 @@ msgstr "Проверяем обновления…"
 msgid "Verifying package…"
 msgstr "Проверяем пакет…"
 
-msgid "Restarting Uplink…"
-msgstr "Перезапуск Uplink…"
+msgid "Restarting Langate…"
+msgstr "Перезапуск Langate…"
 
 msgid "Verification failed. Download again"
 msgstr "Ошибка проверки. Скачать заново"
@@ -632,8 +632,8 @@ msgstr "После загрузки вы сами выбираете момен�
 msgid "Invalid release. Check again"
 msgstr "Не удалось проверить выпуск. Проверить снова"
 
-msgid "Could not update Uplink"
-msgstr "Не удалось обновить Uplink"
+msgid "Could not update Langate"
+msgstr "Не удалось обновить Langate"
 
 msgid "View update error"
 msgstr "Подробнее об ошибке обновления"
@@ -647,17 +647,17 @@ msgstr "Установлена последняя версия."
 msgid "Try again"
 msgstr "Повторить"
 
-msgid "Uplink couldn’t reach the update server. Check your internet connection and try again."
-msgstr "Uplink не смог связаться с сервером обновлений. Проверьте интернет и повторите попытку."
+msgid "Langate couldn’t reach the update server. Check your internet connection and try again."
+msgstr "Langate не смог связаться с сервером обновлений. Проверьте интернет и повторите попытку."
 
-msgid "Uplink couldn’t verify the release information. Check again later."
-msgstr "Uplink не смог проверить сведения о новой версии. Повторите проверку позже."
+msgid "Langate couldn’t verify the release information. Check again later."
+msgstr "Langate не смог проверить сведения о новой версии. Повторите проверку позже."
 
 msgid "The download couldn’t finish. Check your internet connection and try again."
 msgstr "Загрузка прервалась. Проверьте интернет и повторите попытку."
 
-msgid "Uplink couldn’t save the download. Check available disk space and try again."
-msgstr "Uplink не смог сохранить обновление. Проверьте свободное место на диске и повторите попытку."
+msgid "Langate couldn’t save the download. Check available disk space and try again."
+msgstr "Langate не смог сохранить обновление. Проверьте свободное место на диске и повторите попытку."
 
 msgid "The installer failed verification. Try again to download a fresh copy."
 msgstr "Установщик не прошёл проверку. Повторите попытку, чтобы скачать его заново."
@@ -665,26 +665,26 @@ msgstr "Установщик не прошёл проверку. Повтори�
 msgid "Windows didn’t grant permission to install. Try again and approve the Windows prompt."
 msgstr "Windows не предоставила права на установку. Повторите попытку и подтвердите запрос Windows."
 
-msgid "Another Uplink installation is running. Wait for it to finish and try again."
-msgstr "Установщик Uplink уже работает. Дождитесь завершения установки и повторите попытку."
+msgid "Another Langate installation is running. Wait for it to finish and try again."
+msgstr "Установщик Langate уже работает. Дождитесь завершения установки и повторите попытку."
 
 msgid "Setup couldn’t write the update files or register the new version. Check free disk space and access to the installation folder."
 msgstr "Установщик не смог записать файлы или зарегистрировать новую версию. Проверьте свободное место и доступ к папке установки."
 
-msgid "Uplink couldn’t find or verify the new client after Setup finished. Try installing the update again."
-msgstr "После установки Uplink не смог найти или проверить файлы новой версии. Попробуйте установить обновление ещё раз."
+msgid "Langate couldn’t find or verify the new client after Setup finished. Try installing the update again."
+msgstr "После установки Langate не смог найти или проверить файлы новой версии. Попробуйте установить обновление ещё раз."
 
-msgid "The update was installed, but the new client didn’t open. Exit Uplink from the tray and open it from Start."
-msgstr "Обновление установлено, но новая версия не открылась. Выйдите из Uplink через трей и запустите его из меню «Пуск»."
+msgid "The update was installed, but the new client didn’t open. Exit Langate from the tray and open it from Start."
+msgstr "Обновление установлено, но новая версия не открылась. Выйдите из Langate через трей и запустите его из меню «Пуск»."
 
-msgid "The background updater isn’t responding. Exit Uplink from the tray and open it again."
-msgstr "Фоновый процесс обновления не отвечает. Выйдите из Uplink через трей и откройте его снова."
+msgid "The background updater isn’t responding. Exit Langate from the tray and open it again."
+msgstr "Фоновый процесс обновления не отвечает. Выйдите из Langate через трей и откройте его снова."
 
-msgid "Setup couldn’t complete the installation. Try again. If it still fails, share the Uplink update log with support."
+msgid "Setup couldn’t complete the installation. Try again. If it still fails, share the Langate update log with support."
 msgstr "Установщик не смог завершить обновление. Повторите попытку. Если ошибка появится снова, отправьте журнал обновления в поддержку."
 
 msgid "Update the server to change the network avatar."
-msgstr "Чтобы изменить аватар сети, обновите сервер Uplink."
+msgstr "Чтобы изменить аватар сети, обновите сервер Langate."
 
 msgid "This feature will be available after a server update."
 msgstr "Эта функция станет доступна после обновления сервера."
@@ -702,8 +702,8 @@ msgid "Invalid network avatar"
 msgstr "Не удалось прочитать аватар сети."
 
 msgctxt "native"
-msgid "Could not reach Uplink over HTTPS"
-msgstr "Не удалось подключиться к серверу Uplink по HTTPS."
+msgid "Could not reach Langate over HTTPS"
+msgstr "Не удалось подключиться к серверу Langate по HTTPS."
 
 msgctxt "native"
 msgid "Waiting for network join"
@@ -714,8 +714,8 @@ msgid "Invitation or membership denied"
 msgstr "Сервер отклонил приглашение или доступ к сети."
 
 msgctxt "native"
-msgid "Uplink API unavailable"
-msgstr "Сервис Uplink на сервере недоступен."
+msgid "Langate API unavailable"
+msgstr "Сервис Langate на сервере недоступен."
 
 msgctxt "native"
 msgid "Missing local profile"
@@ -742,24 +742,24 @@ msgid "Invalid saved network"
 msgstr "Не удалось прочитать сохранённую сеть."
 
 msgctxt "native"
-msgid "Uplink is disabled"
-msgstr "Uplink выключен."
+msgid "Langate is disabled"
+msgstr "Langate выключен."
 
 msgctxt "native"
 msgid "ProgramData unavailable"
 msgstr "Не удалось открыть каталог общих данных Windows."
 
 msgctxt "native"
-msgid "Cannot initialize the Uplink tray menu"
-msgstr "Не удалось открыть меню Uplink в трее."
+msgid "Cannot initialize the Langate tray menu"
+msgstr "Не удалось открыть меню Langate в трее."
 
 msgctxt "native"
-msgid "Uplink power operation failed"
-msgstr "Не удалось переключить состояние Uplink."
+msgid "Langate power operation failed"
+msgstr "Не удалось переключить состояние Langate."
 
 msgctxt "native"
-msgid "Previous Uplink process is still running"
-msgstr "Предыдущий экземпляр Uplink ещё работает."
+msgid "Previous Langate process is still running"
+msgstr "Предыдущий экземпляр Langate ещё работает."
 
 msgctxt "native"
 msgid "Invalid setup arguments"
@@ -789,8 +789,8 @@ msgstr "Не удалось подключиться"
 msgid "Check network access"
 msgstr "Проверка доступа к сети"
 
-msgid "Start the Uplink network service"
-msgstr "Запуск сетевой службы Uplink"
+msgid "Start the Langate network service"
+msgstr "Запуск сетевой службы Langate"
 
 msgid "Confirm membership"
 msgstr "Подтверждение участия в сети"
@@ -867,8 +867,8 @@ msgstr "Откройте раздел доступа в панели VPS. Там
 
 
 
-msgid "Uplink will install the server, create the network and connect you as its owner."
-msgstr "Uplink установит сервер, создаст сеть и подключит вас как владельца."
+msgid "Langate will install the server, create the network and connect you as its owner."
+msgstr "Langate установит сервер, создаст сеть и подключит вас как владельца."
 
 msgid "Install and create network"
 msgstr "Установить и создать сеть"
@@ -939,7 +939,7 @@ msgstr "Для установки нужен VPS с systemd."
 
 msgctxt "native"
 msgid "Existing unmanaged Uplink instance; installation stopped"
-msgstr "На VPS есть другая установка Uplink. Установка остановлена."
+msgstr "На VPS есть другая установка Langate. Установка остановлена."
 
 msgctxt "native"
 msgid "Enter a VPS password or choose an SSH key."
@@ -967,14 +967,14 @@ msgstr "Сервер обновляется…"
 msgid "Checking the server connection…"
 msgstr "Проверяем связь с сервером…"
 
-msgid "Update the Uplink server to join this network."
-msgstr "Для подключения обновите Uplink на сервере."
+msgid "Update the Langate server to join this network."
+msgstr "Для подключения обновите Langate на сервере."
 
-msgid "Invalid Uplink network profile"
-msgstr "Сервер прислал некорректный профиль сети Uplink."
+msgid "Invalid Langate network profile"
+msgstr "Сервер прислал некорректный профиль сети Langate."
 
-msgid "Could not remove Uplink data."
-msgstr "Не удалось удалить данные Uplink."
+msgid "Could not remove Langate data."
+msgstr "Не удалось удалить данные Langate."
 
 msgid "Use a hosting provider’s HTTPS proxy"
 msgstr "Использовать HTTPS-прокси хостинга"
@@ -1001,15 +1001,15 @@ msgid "The saved SSH key for this VPS has changed. Installation stopped."
 msgstr "SSH-ключ этого VPS изменился. Установка остановлена. Уточните у хостера, менялся ли ключ."
 
 msgctxt "native"
-msgid "Could not open the installed Uplink client."
-msgstr "Не удалось открыть установленный клиент Uplink."
+msgid "Could not open the installed Langate client."
+msgstr "Не удалось открыть установленный клиент Langate."
 
 msgctxt "native"
 msgid "Could not obtain the VPS SSH key. Check the address and SSH port."
 msgstr "Не удалось получить SSH-ключ сервера. Проверьте IP-адрес и порт SSH."
 
-msgid "Welcome to Uplink"
-msgstr "Добро пожаловать в Uplink"
+msgid "Welcome to Langate"
+msgstr "Добро пожаловать в Langate"
 
 msgid "Enter a nickname. You can change it later in Settings."
 msgstr "Введите ник. Позже его можно будет изменить в настройках."
@@ -1156,24 +1156,24 @@ msgid "Revoke SSH access to my PC"
 msgstr "Отозвать доступ к моему ПК"
 
 msgctxt "native"
-msgid "Update this Uplink server to approve SSH requests."
-msgstr "Обновите сервер Uplink, чтобы разрешать SSH-доступ."
+msgid "Update this Langate server to approve SSH requests."
+msgstr "Обновите сервер Langate, чтобы разрешать SSH-доступ."
 
 msgctxt "native"
 msgid "This SSH request has no public key."
 msgstr "В запросе нет публичного ключа. Попросите участника отправить его заново."
 
 msgctxt "native"
-msgid "The Uplink network is offline."
-msgstr "Сеть Uplink отключена."
+msgid "The Langate network is offline."
+msgstr "Сеть Langate отключена."
 
 msgctxt "native"
 msgid "The key for this SSH request is unavailable."
 msgstr "Ключ для этого SSH-запроса недоступен."
 
 msgctxt "native"
-msgid "Uplink could not start the SSH listener."
-msgstr "Uplink не удалось запустить приём SSH-подключений."
+msgid "Langate could not start the SSH listener."
+msgstr "Langate не удалось запустить приём SSH-подключений."
 
 msgctxt "native"
 msgid "This Windows account name is unsupported for SSH."
@@ -1188,28 +1188,28 @@ msgid "This server does not support SSH requests."
 msgstr "Сервер не поддерживает запросы на SSH-доступ."
 
 msgctxt "native"
-msgid "Update this Uplink server to send SSH requests."
-msgstr "Обновите сервер Uplink, чтобы отправлять SSH-запросы."
+msgid "Update this Langate server to send SSH requests."
+msgstr "Обновите сервер Langate, чтобы отправлять SSH-запросы."
 
 msgctxt "native"
-msgid "Install Windows OpenSSH Client to create Uplink SSH keys."
-msgstr "Для создания SSH-ключей Uplink установите клиент OpenSSH для Windows."
+msgid "Install Windows OpenSSH Client to create Langate SSH keys."
+msgstr "Для создания SSH-ключей Langate установите клиент OpenSSH для Windows."
 
 msgctxt "native"
-msgid "Could not create an Uplink SSH key."
-msgstr "Не удалось создать SSH-ключ Uplink."
+msgid "Could not create a Langate SSH key."
+msgstr "Не удалось создать SSH-ключ Langate."
 
 msgctxt "native"
-msgid "Could not read the Uplink SSH key."
-msgstr "Не удалось прочитать SSH-ключ Uplink."
+msgid "Could not read the Langate SSH key."
+msgstr "Не удалось прочитать SSH-ключ Langate."
 
 msgctxt "native"
-msgid "Unexpected redirected Uplink SSH directory or key."
-msgstr "Папка или ключ SSH Uplink перенаправлены."
+msgid "Unexpected redirected Langate SSH directory or key."
+msgstr "Папка или ключ SSH Langate перенаправлены."
 
 msgctxt "native"
-msgid "The Uplink server returned an unexpected SSH request."
-msgstr "Сервер Uplink вернул данные другого SSH-запроса."
+msgid "The Langate server returned an unexpected SSH request."
+msgstr "Сервер Langate вернул данные другого SSH-запроса."
 
 msgctxt "native"
 msgid "An SSH request from this device already uses another key."
@@ -1290,7 +1290,7 @@ msgstr "На этом VPS нет инстанса с адресом выбран
 
 msgctxt "native"
 msgid "The Uplink services did not pass the health check"
-msgstr "Службы Uplink не прошли проверку после запуска."
+msgstr "Службы Langate не прошли проверку после запуска."
 
 msgctxt "native"
 msgid "The installed network engine does not match this update"
@@ -1344,12 +1344,12 @@ msgstr "Установлена v{}"
 msgid "Version history"
 msgstr "История версий"
 
-msgid "Click the version number to see what changed in Uplink."
-msgstr "Нажмите на номер версии, чтобы посмотреть историю изменений Uplink."
+msgid "Click the version number to see what changed in Langate."
+msgstr "Нажмите на номер версии, чтобы посмотреть историю изменений Langate."
 
 msgctxt "native"
-msgid "The approved SSH port is unreachable. Check that Uplink is running on the other PC."
-msgstr "Выданный SSH-порт недоступен. Проверьте, запущен ли Uplink на другом ПК."
+msgid "The approved SSH port is unreachable. Check that Langate is running on the other PC."
+msgstr "Выданный SSH-порт недоступен. Проверьте, запущен ли Langate на другом ПК."
 
 msgctxt "native"
 msgid "Could not verify this SSH connection with the approved keys."

@@ -37,7 +37,7 @@ struct Address {
 fn overlay_index() -> Option<u32> {
     let mut luid = NET_LUID_LH::default();
     let mut index = 0;
-    let alias: Vec<_> = "Uplink\0".encode_utf16().collect();
+    let alias: Vec<_> = "Langate\0".encode_utf16().collect();
     unsafe {
         (ConvertInterfaceAliasToLuid(alias.as_ptr(), &mut luid) == 0
             && ConvertInterfaceLuidToIndex(&luid, &mut index) == 0)

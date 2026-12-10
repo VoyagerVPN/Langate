@@ -38,7 +38,7 @@ impl Profile {
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "Invalid Uplink network profile",
+                "Invalid Langate network profile",
             ));
         }
         let id = &self.id;
@@ -62,7 +62,7 @@ network_secret = ""
 enabled = true
 local_private_key = "{credential}"
 [flags]
-dev_name = "Uplink"
+dev_name = "Langate"
 private_mode = true
 enable_ipv6 = false
 disable_upnp = true

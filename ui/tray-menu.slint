@@ -49,7 +49,7 @@ component IconChoice inherits Rectangle {
 }
 
 export component TrayMenu inherits Window {
-    title: @tr("Uplink tray menu");
+    title: @tr("Langate tray menu");
     no-frame: true;
     width: 228px;
     height: 248px;
@@ -66,13 +66,13 @@ export component TrayMenu inherits Window {
         VerticalLayout {
             padding: 8px; spacing: 2px;
             Action {
-                width: parent.width - 16px; caption: @tr("Open Uplink"); align-start: true;
+                width: parent.width - 16px; caption: @tr("Open Langate"); align-start: true;
                 invoked => { root.choose(TrayChoice.open); }
             }
             Action {
                 width: parent.width - 16px; align-start: true;
                 available: !root.power-busy;
-                caption: root.power-on ? @tr("Turn off Uplink") : @tr("Turn on Uplink");
+                caption: root.power-on ? @tr("Turn off Langate") : @tr("Turn on Langate");
                 invoked => { root.choose(root.power-on ? TrayChoice.power-off : TrayChoice.power-on); }
             }
             Rectangle { height: 1px; background: #383b3e; }
@@ -99,7 +99,7 @@ export component TrayMenu inherits Window {
             }
             Rectangle { height: 1px; background: #383b3e; }
             Action {
-                width: parent.width - 16px; caption: @tr("Quit Uplink"); align-start: true;
+                width: parent.width - 16px; caption: @tr("Quit Langate"); align-start: true;
                 invoked => { root.choose(TrayChoice.quit); }
             }
         }

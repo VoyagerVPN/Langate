@@ -1,5 +1,5 @@
 param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$PreviousClient,
-      [ValidatePattern('^Uplink-QA-[a-z0-9]+$')][string]$Product='Uplink-QA-upgrade021')
+      [ValidatePattern('^Langate-QA-[a-z0-9]+$')][string]$Product='Langate-QA-upgrade021')
 $ErrorActionPreference='Stop'
 $exe=(Resolve-Path -LiteralPath $Setup).Path
 $old=Get-Item -LiteralPath $PreviousClient
@@ -18,7 +18,7 @@ function Update-Client {
 }
 try {
     [IO.Directory]::CreateDirectory($previous) | Out-Null
-    [IO.File]::Copy($old.FullName,(Join-Path $previous 'uplink.exe'))
+    [IO.File]::Copy($old.FullName,(Join-Path $previous 'langate.exe'))
     [IO.File]::WriteAllText((Join-Path $previous 'package.id'),"$Product|00000000000000000200")
     New-Item -Path $legacy -Force | Out-Null
     foreach ($item in @{DisplayName=$Product;InstallLocation=$previous;PackageRoot=$base;Publisher='Uplink'}.GetEnumerator()) {
@@ -27,9 +27,9 @@ try {
     $rc=Update-Client
     if ($rc -ne 0) {throw "Update from the per-user installation failed ($rc)"}
     $dir=Get-ItemPropertyValue $legacy InstallLocation
-    $client=Get-Item -LiteralPath (Join-Path $dir 'uplink.exe')
+    $client=Get-Item -LiteralPath (Join-Path $dir 'langate.exe')
     if ($client.VersionInfo.FileVersion -ne (Get-Item $exe).VersionInfo.FileVersion -or
-        (Get-FileHash $client.FullName).Hash -ne (Get-FileHash "$PSScriptRoot/../.cache/target/perf/uplink.exe").Hash -or
+        (Get-FileHash $client.FullName).Hash -ne (Get-FileHash "$PSScriptRoot/../.cache/target/perf/langate.exe").Hash -or
         (Get-ItemPropertyValue $config PackageRoot) -ne $base) {throw 'The old updater did not find the new verified client'}
     if ((Update-Client) -ne 28) {throw 'Update accepted the same version twice'}
     'Per-user 0.2.0 upgrade, original client lookup, custom directory and version guard passed.'
@@ -43,7 +43,7 @@ try {
         [IO.File]::Delete($un)
     }
     if (Test-Path -LiteralPath $legacy) {Remove-Item -LiteralPath $legacy}
-    foreach ($file in 'uplink.exe','package.id') {[IO.File]::Delete((Join-Path $previous $file))}
+    foreach ($file in 'langate.exe','package.id') {[IO.File]::Delete((Join-Path $previous $file))}
     foreach ($dir in $previous,(Split-Path $previous),$base) {
         if ([IO.Directory]::Exists($dir)) {[IO.Directory]::Delete($dir)}
     }

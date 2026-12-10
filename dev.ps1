@@ -23,7 +23,7 @@ switch ($Task) {
     'run'   {
         cargo build --locked --bins
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
-        cargo run --locked --bin uplink -- @AppArgs
+        cargo run --locked --bin langate -- @AppArgs
     }
     'perf'  { cargo build --locked --profile perf }
     'build' { cargo build --locked }

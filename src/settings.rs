@@ -20,11 +20,20 @@ use std::{
 };
 
 pub fn path() -> io::Result<PathBuf> {
-    let root = std::env::var_os("UPLINK_PREFS_DIR")
+    let root = std::env::var_os("LANGATE_PREFS_DIR")
+        .or_else(|| std::env::var_os("UPLINK_PREFS_DIR"))
         .or_else(|| std::env::var_os("RUNE_PREFS_DIR"))
         .or_else(|| std::env::var_os("APPDATA"))
         .ok_or_else(|| io::Error::other("Settings directory unavailable"))?;
-    Ok(PathBuf::from(root).join("Uplink").join("prefs.json"))
+    let root = PathBuf::from(root);
+    let primary = root.join("Langate").join("prefs.json");
+    if !primary.exists() {
+        let legacy = root.join("Uplink").join("prefs.json");
+        if legacy.exists() {
+            return Ok(legacy);
+        }
+    }
+    Ok(primary)
 }
 
 fn read(path: &Path) -> io::Result<Value> {
@@ -413,7 +422,7 @@ fn join_link(
         let _guard = transport_lock(path)?;
         join_log::operation("read_settings");
         if !options(path)?.enabled {
-            return Err(io::Error::other("Uplink is disabled"));
+            return Err(io::Error::other("Langate is disabled"));
         }
         let mut live = crate::transport::bootstrap(host, token, progress)?;
         let key = live.key();

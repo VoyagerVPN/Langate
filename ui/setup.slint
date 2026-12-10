@@ -3,8 +3,8 @@ import "../assets/fonts/Inter-Regular.ttf";
 import "../assets/fonts/Inter-SemiBold.ttf";
 
 export component SetupWindow inherits Window {
-    title: @tr("Uplink Setup");
-    icon: @image-url("../assets/icon/uplink.png");
+    title: @tr("Langate Setup");
+    icon: @image-url("../assets/icon/langate.png");
     no-frame: true;
     min-width: 388px; max-width: 388px;
     min-height: 252px; max-height: 252px;
@@ -28,8 +28,8 @@ export component SetupWindow inherits Window {
             height: 30px;
             WindowMoveArea {
                 HorizontalLayout { spacing: 8px; alignment: start;
-                    Image {width: 22px; source: @image-url("../assets/icon/uplink.png"); image-fit: contain;}
-                    Label { text: "Uplink"; font-size: 16px; font-weight: 600; }
+                    Image {width: 22px; source: @image-url("../assets/icon/langate.png"); image-fit: contain;}
+                    Label { text: "Langate"; font-size: 16px; font-weight: 600; }
                 }
             }
             Action { width: 30px; icon-only: true; show-tooltip: false; caption: @tr("Close"); glyph: @image-url("../assets/icon/close.svg"); available: !root.busy; invoked => {root.dismiss();} }
@@ -37,10 +37,10 @@ export component SetupWindow inherits Window {
         VerticalLayout {
             spacing: 4px;
             Label { height: 28px; font-size: 21px; font-weight: 600;
-                text: root.confirm-close ? @tr("Close Uplink?") : root.done ? (root.removing ? @tr("Uplink removed") : @tr("Uplink is ready")) :
-                      root.removing ? @tr("Remove Uplink?") : root.mode == "update" ? @tr("Update Uplink") : root.mode == "reinstall" ? @tr("Reinstall Uplink") : root.mode == "downgrade" ? @tr("Roll back Uplink") : @tr("Install Uplink"); }
+                text: root.confirm-close ? @tr("Close Langate?") : root.done ? (root.removing ? @tr("Langate removed") : @tr("Langate is ready")) :
+                      root.removing ? @tr("Remove Langate?") : root.mode == "update" ? @tr("Update Langate") : root.mode == "reinstall" ? @tr("Reinstall Langate") : root.mode == "downgrade" ? @tr("Roll back Langate") : @tr("Install Langate"); }
             if !root.removing || root.done || root.confirm-close: Label { height: 20px; color: #a7abb2;
-                text: root.confirm-close ? @tr("Uplink is running. Close it to continue.") : root.removing ? 
+                text: root.confirm-close ? @tr("Langate is running. Close it to continue.") : root.removing ? 
                     (root.purge ? @tr("Local data removed.") : @tr("Your networks, settings and SSH keys were kept.")) : @tr("Version {}", root.version); }
         }
         if root.removing && !root.done && !root.confirm-close && root.failure == "": Action {
@@ -75,7 +75,7 @@ export component SetupWindow inherits Window {
         HorizontalLayout { height: 32px; spacing: 8px; alignment: end;
             if !root.done: Action {caption: @tr("Cancel"); available: !root.busy; invoked => { if root.confirm-close {root.confirm-close=false;} else {root.dismiss();} }}
             Action {primary: true; danger: root.removing && !root.done && !root.confirm-close; available: !root.busy;
-                caption: root.busy ? @tr("Please wait…") : root.confirm-close ? @tr("Close and continue") : root.done ? (root.removing ? @tr("Done") : @tr("Open Uplink")) :
+                caption: root.busy ? @tr("Please wait…") : root.confirm-close ? @tr("Close and continue") : root.done ? (root.removing ? @tr("Done") : @tr("Open Langate")) :
                          root.failure != "" ? @tr("Retry") : root.removing ? @tr("Uninstall") : root.mode == "update" ? @tr("Update") : root.mode == "reinstall" ? @tr("Reinstall") : root.mode == "downgrade" ? @tr("Roll back") : @tr("Install");
                 invoked => { if root.done { if root.removing {root.dismiss();} else {root.launch();} } else {root.proceed();} }
             }

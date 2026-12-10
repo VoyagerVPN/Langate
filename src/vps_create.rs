@@ -239,7 +239,7 @@ fn connection(c: &Creation, pin: &Path) -> io::Result<Child> {
         .env("DISPLAY", "uplink")
         .env(
             "SSH_ASKPASS",
-            std::env::current_exe()?.with_file_name("uplink.exe"),
+            std::env::current_exe()?.with_file_name("langate.exe"),
         )
         .env("UPLINK_SSH_ASKPASS", &c.password);
     } else {
@@ -335,7 +335,7 @@ fn send_bundle(c: &Creation, input: &mut impl Write, request: Value) -> io::Resu
 
 fn ticket(v: &Value, host: &str) -> io::Result<String> {
     let url = format!(
-        "uplink://{host}/invite/{}",
+        "langate://{host}/invite/{}",
         v["token"].as_str().unwrap_or_default()
     );
     if invite::instance_link(&url).is_none() {

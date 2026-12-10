@@ -4,21 +4,21 @@ RequestExecutionLevel user
 !include x64.nsh
 !include FileFunc.nsh
 !include WinMessages.nsh
-Name "Uplink"
+Name "Langate"
 OutFile "${OUTPUT}"
-Icon "..\assets\icon\uplink.ico"
-UninstallIcon "..\assets\icon\uplink.ico"
+Icon "..\assets\icon\langate.ico"
+UninstallIcon "..\assets\icon\langate.ico"
 SetCompressor /FINAL lzma
 SetCompressorDictSize 16
 AutoCloseWindow true
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "Uplink"
+VIAddVersionKey "ProductName" "Langate"
 VIAddVersionKey "ProductVersion" "${VERSION}"
-VIAddVersionKey "FileDescription" "Uplink Setup"
+VIAddVersionKey "FileDescription" "Langate Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "Uplink"
+VIAddVersionKey "LegalCopyright" "Langate"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT}"
 !define PROTO "Software\Classes\${PROTOCOL}"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -58,7 +58,7 @@ Var setupStage
     Push $7
     Push $8
     Push $9
-    System::Call 'advapi32::RegisterEventSourceW(p 0, w "Uplink Setup") p.r7'
+    System::Call 'advapi32::RegisterEventSourceW(p 0, w "Langate Setup") p.r7'
     ${If} $7 != 0
         System::Call '*(&w256 "product=${PRODUCT} version=${VERSION} stage=${stage} result=${result} ${details}") p.r8'
         System::Call '*(p r8) p.r9'
@@ -120,7 +120,7 @@ Var setupStage
     ${EndIf}
 !macroend
 
-!getdllversion /packed "${BIN}\uplink.exe" ClientVersion_
+!getdllversion /packed "${BIN}\langate.exe" ClientVersion_
 
 ; Сравниваем версии установленного клиента и пакета.
 Function DetectInstallMode
@@ -136,7 +136,7 @@ FunctionEnd
 
 Function CompareInstalledVersion
     StrCmp $2 "" absent
-    StrCpy $2 "$2\uplink.exe"
+    StrCpy $2 "$2\langate.exe"
     IfFileExists "$2" compare absent
 compare:
     ClearErrors
@@ -182,7 +182,7 @@ Function .onInit
     IfSilent backend
     InitPluginsDir
     SetOutPath "$PLUGINSDIR"
-    File "/oname=setup-ui.exe" "${BIN}\uplink-window.exe"
+    File "/oname=setup-ui.exe" "${BIN}\langate-window.exe"
     Call DetectInstallMode
     Pop $1
     StrCpy $0 2
@@ -312,7 +312,7 @@ Section
     ReadRegStr $0 HKLM "${PROTO}" ""
     ReadRegStr $oldCommand HKLM "${PROTO}\shell\open\command" ""
     ${If} $0 != ""
-    ${AndIf} $0 != "URL:Uplink Invitation"
+    ${AndIf} $0 != "URL:Langate Invitation"
         !insertmacro setupEvent "machine_protocol" "failed" "exit=21"
         SetErrorLevel 21
         Quit
@@ -320,11 +320,11 @@ Section
     !insertmacro regularDirectory "${BASE}\networks" failed
     !insertmacro regularDirectory "$packageRoot" failed
     !insertmacro regularDirectory "${BASE}\bin" failed
-    !insertmacro regularDirectory "${BASE}\bin\uplinkctl.exe" failed
+    !insertmacro regularDirectory "${BASE}\bin\langatectl.exe" failed
     !insertmacro regularDirectory "$packageRoot\packages" failed
     !insertmacro regularDirectory "$INSTDIR" failed
     !insertmacro regularDirectory "$INSTDIR\openssh" failed
-    StrLen $0 "$INSTDIR\uplink-network-service.exe"
+    StrLen $0 "$INSTDIR\langate-network-service.exe"
     ${If} $0 >= 260
         !insertmacro setupEvent "$setupStage" "failed" "exit=2"
         SetErrorLevel 2
@@ -344,21 +344,21 @@ Section
         IfErrors locked
         FileClose $0
     !macroend
-    !insertmacro checkFile "$INSTDIR\uplink.exe"
-    !insertmacro checkFile "$INSTDIR\uplink-window.exe"
-    !insertmacro checkFile "$INSTDIR\uplinkctl.exe"
-    !insertmacro checkFile "${BASE}\bin\uplinkctl.exe"
+    !insertmacro checkFile "$INSTDIR\langate.exe"
+    !insertmacro checkFile "$INSTDIR\langate-window.exe"
+    !insertmacro checkFile "$INSTDIR\langatectl.exe"
+    !insertmacro checkFile "${BASE}\bin\langatectl.exe"
     StrCpy $setupStage "machine_files"
     ClearErrors
     SetOutPath "$INSTDIR"
     ; Содержимое каждой версии адресуется хешем всего пакета.
     SetOverwrite on
-    File "${BIN}\uplink.exe"
-    File "${BIN}\uplink-window.exe"
-    File "${BIN}\uplinkctl.exe"
+    File "${BIN}\langate.exe"
+    File "${BIN}\langate-window.exe"
+    File "${BIN}\langatectl.exe"
     File "..\assets\fonts\Inter-LICENSE.txt"
-    File "${BIN}\uplink-network-service.exe"
-    File "${ENGINE}\uplink-engine.exe"
+    File "${BIN}\langate-network-service.exe"
+    File "${ENGINE}\langate-engine.exe"
     File "${ENGINE}\wintun.dll"
     File "${ENGINE}\Packet.dll"
     File "${ENGINE}\WinDivert64.sys"
@@ -385,18 +385,18 @@ Section
     ${EndIf}
     StrCpy $setupStage "machine_registration"
     SetOutPath "${BASE}\bin"
-    File "/oname=uplinkctl.exe" "${BIN}\uplinkctl-launcher.exe"
+    File "/oname=langatectl.exe" "${BIN}\langatectl-launcher.exe"
     SetOutPath "$INSTDIR"
     IfErrors failed
-    CreateShortCut "$SMPROGRAMS\${PRODUCT}.lnk" "$INSTDIR\uplink.exe"
-    WriteRegStr HKLM "${PROTO}" "" "URL:Uplink Invitation"
+    CreateShortCut "$SMPROGRAMS\${PRODUCT}.lnk" "$INSTDIR\langate.exe"
+    WriteRegStr HKLM "${PROTO}" "" "URL:Langate Invitation"
     WriteRegStr HKLM "${PROTO}" "URL Protocol" ""
-    WriteRegStr HKLM "${PROTO}\DefaultIcon" "" '"$INSTDIR\uplink.exe",0'
-    WriteRegStr HKLM "${PROTO}\shell\open\command" "" '"$INSTDIR\uplink.exe" "%1"'
+    WriteRegStr HKLM "${PROTO}\DefaultIcon" "" '"$INSTDIR\langate.exe",0'
+    WriteRegStr HKLM "${PROTO}\shell\open\command" "" '"$INSTDIR\langate.exe" "%1"'
     WriteRegStr HKLM "${ARP}" "DisplayName" "${PRODUCT}"
     WriteRegStr HKLM "${ARP}" "DisplayVersion" "${VERSION}"
-    WriteRegStr HKLM "${ARP}" "Publisher" "Uplink"
-    WriteRegStr HKLM "${ARP}" "DisplayIcon" "$INSTDIR\uplink.exe"
+    WriteRegStr HKLM "${ARP}" "Publisher" "Langate"
+    WriteRegStr HKLM "${ARP}" "DisplayIcon" "$INSTDIR\langate.exe"
     WriteRegStr HKLM "${ARP}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKLM "${ARP}" "PackageRoot" "$packageRoot"
     WriteRegDWORD HKLM "${ARP}\Roots" "$packageRoot" $createdRoot
@@ -451,7 +451,7 @@ Function un.onInit
     ${EndIf}
     IfSilent backend
     InitPluginsDir
-    CopyFiles /SILENT "$INSTDIR\uplink-window.exe" "$PLUGINSDIR\setup-ui.exe"
+    CopyFiles /SILENT "$INSTDIR\langate-window.exe" "$PLUGINSDIR\setup-ui.exe"
     StrCpy $0 2
     ExecWait '"$PLUGINSDIR\setup-ui.exe" --setup-ui remove "$EXEPATH" "$INSTDIR" "${VERSION}" "${PRODUCT}"' $0
     SetErrorLevel $0
@@ -525,11 +525,11 @@ Function un.package
             IfErrors locked
             FileClose $0
         !macroend
-        !insertmacro unlocked uplink.exe
-        !insertmacro unlocked uplink-window.exe
-        !insertmacro unlocked uplinkctl.exe
-        !insertmacro unlocked uplink-network-service.exe
-        !insertmacro unlocked uplink-engine.exe
+        !insertmacro unlocked langate.exe
+        !insertmacro unlocked langate-window.exe
+        !insertmacro unlocked langatectl.exe
+        !insertmacro unlocked langate-network-service.exe
+        !insertmacro unlocked langate-engine.exe
         !macro checkOpenSsh name
             !insertmacro unlocked "openssh\${name}"
         !macroend
@@ -541,11 +541,11 @@ Function un.package
         Delete "$folder\${file}"
         IfFileExists "$folder\${file}" locked
     !macroend
-    !insertmacro removeOwned uplink.exe
-    !insertmacro removeOwned "uplink-window.exe"
-    !insertmacro removeOwned "uplinkctl.exe"
-    !insertmacro removeOwned "uplink-network-service.exe"
-    !insertmacro removeOwned "uplink-engine.exe"
+    !insertmacro removeOwned langate.exe
+    !insertmacro removeOwned "langate-window.exe"
+    !insertmacro removeOwned "langatectl.exe"
+    !insertmacro removeOwned "langate-network-service.exe"
+    !insertmacro removeOwned "langate-engine.exe"
     !insertmacro removeOwned "wintun.dll"
     !insertmacro removeOwned "Packet.dll"
     !insertmacro removeOwned "WinDivert64.sys"
@@ -621,18 +621,18 @@ Section Uninstall
     SetErrorLevel 28
     Quit
     !insertmacro regularDirectory "${BASE}\bin" cliUnsafe
-    !insertmacro regularDirectory "${BASE}\bin\uplinkctl.exe" cliUnsafe
+    !insertmacro regularDirectory "${BASE}\bin\langatectl.exe" cliUnsafe
     StrCpy $1 "check"
     Call un.roots
-    Delete "${BASE}\bin\uplinkctl.exe"
-    IfFileExists "${BASE}\bin\uplinkctl.exe" cliLocked 0
+    Delete "${BASE}\bin\langatectl.exe"
+    IfFileExists "${BASE}\bin\langatectl.exe" cliLocked 0
     RMDir "${BASE}\bin"
     StrCpy $1 "remove"
     Call un.roots
     RMDir "${BASE}\networks"
     RMDir "${BASE}"
     ReadRegStr $0 HKLM "${PROTO}\shell\open\command" ""
-    ${If} $0 == '"$INSTDIR\uplink.exe" "%1"'
+    ${If} $0 == '"$INSTDIR\langate.exe" "%1"'
         DeleteRegKey HKLM "${PROTO}"
     ${EndIf}
     Delete "$SMPROGRAMS\${PRODUCT}.lnk"

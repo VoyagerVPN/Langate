@@ -1,4 +1,4 @@
-use uplink::updates::{installed_notes, newer_stable};
+use langate::updates::{installed_notes, newer_stable};
 
 #[test]
 fn installed_history_lists_the_available_releases_through_the_installed_version() {

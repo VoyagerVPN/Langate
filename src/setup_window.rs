@@ -10,7 +10,7 @@ fn close_client() -> io::Result<()> {
     use windows_sys::Win32::{
         Foundation::WAIT_OBJECT_0, System::Threading::*, UI::WindowsAndMessaging::*,
     };
-    let window = uplink::control::tray_window();
+    let window = langate::control::tray_window();
     if window.is_null() {
         return Ok(());
     }
@@ -27,7 +27,7 @@ fn close_client() -> io::Result<()> {
         if QueryFullProcessImageNameW(handle, 0, path.as_mut_ptr(), &mut size) == 0
             || !Path::new(&String::from_utf16_lossy(&path[..size as usize]))
                 .file_name()
-                .is_some_and(|s| s.eq_ignore_ascii_case("uplink.exe"))
+                .is_some_and(|s| s.eq_ignore_ascii_case("langate.exe") || s.eq_ignore_ascii_case("uplink.exe"))
         {
             return Err(io::Error::other("Unknown tray process"));
         }
@@ -35,7 +35,7 @@ fn close_client() -> io::Result<()> {
             || PostThreadMessageW(thread, WM_QUIT, 0, 0) == 0
             || WaitForSingleObject(handle, 8000) != WAIT_OBJECT_0
         {
-            return Err(io::Error::other("Uplink is still running"));
+            return Err(io::Error::other("Langate is still running"));
         }
     }
     Ok(())
@@ -94,7 +94,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn std::error::Error>> {
     let engine = PathBuf::from(engine);
     let directory = PathBuf::from(directory);
     let ui = SetupWindow::new()?;
-    let language = uplink::i18n::current();
+    let language = langate::i18n::current();
     slint::select_bundled_translation(&language).ok();
     ui.set_version(version.as_str().into());
     let root = directory
@@ -118,8 +118,8 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn std::error::Error>> {
                 }
                 Ok(None) => (),
                 Err(_) => ui.set_failure(
-                    uplink::i18n::message(
-                        &uplink::i18n::current(),
+                    langate::i18n::message(
+                        &langate::i18n::current(),
                         "Could not open the folder picker.",
                     )
                     .into(),
@@ -134,7 +134,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn std::error::Error>> {
             return;
         }
         let consent = ui.get_confirm_close();
-        if !consent && !uplink::control::tray_window().is_null() {
+        if !consent && !langate::control::tray_window().is_null() {
             ui.set_failure("".into());
             ui.set_confirm_close(true);
             return;
@@ -170,12 +170,12 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn std::error::Error>> {
                 } else {
                     let detail = match status {
                         Some(21) => "Another application owns the invitation links.",
-                        Some(22) => "Uplink files are in use.",
+                        Some(22) => "Langate files are in use.",
                         Some(23) => "Another setup is running.",
-                        Some(28) => "Could not remove Uplink data.",
+                        Some(28) => "Could not remove Langate data.",
                         _ => "Check access to the installation folder.",
                     };
-                    ui.set_failure(uplink::i18n::message(&lang, detail).into());
+                    ui.set_failure(langate::i18n::message(&lang, detail).into());
                 }
             });
         });
@@ -194,13 +194,13 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn std::error::Error>> {
     let product = product.to_owned();
     ui.on_launch(move || {
         if let Some(ui) = weak.upgrade() {
-            match uplink::updates::installed_client(&product).and_then(|exe| Command::new(exe).spawn()) {
+            match langate::updates::installed_client(&product).and_then(|exe| Command::new(exe).spawn()) {
                 Ok(_) => {
                     result.set(0);
                     let _ = ui.hide();
                 }
-                Err(_) => ui.set_failure(uplink::i18n::message(&uplink::i18n::current(),
-                    "Could not open the installed Uplink client.").into()),
+                Err(_) => ui.set_failure(langate::i18n::message(&langate::i18n::current(),
+                    "Could not open the installed Langate client.").into()),
             }
         }
     });

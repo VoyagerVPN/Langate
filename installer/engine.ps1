@@ -22,5 +22,5 @@ Copy-ArchiveFiles $archive @{
     'easytier-windows-x86_64/wintun.dll'='wintun.dll'
     'easytier-windows-x86_64/WinDivert64.sys'='WinDivert64.sys'
 } $bin
-& (Join-Path $PSScriptRoot 'build-engine.ps1') -Cache $Cache -Output (Join-Path $bin 'uplink-engine.exe')
+& (Join-Path $PSScriptRoot 'build-engine.ps1') -Cache $Cache -Output (Join-Path $bin 'langate-engine.exe')
 $bin

@@ -1,50 +1,51 @@
-# Uplink
+# Langate
 
-> Self-hosted private virtual LAN for Windows x64 hosted on your own VPS — built for LAN gaming with friends, multi-network connections on a single adapter, managed peer SSH, and AI agent automation via `uplinkctl`.
+> Self-hosted private virtual LAN for Windows x64 hosted on your own VPS (formerly named Uplink) — built for LAN gaming with friends, multi-network connections on a single adapter, managed peer SSH, and AI agent automation via `langatectl`.
 
 ## Core Facts
 
-- **Repository**: https://github.com/VoyagerVPN/Uplink
+- **Repository**: https://github.com/VoyagerVPN/Langate (renamed from `VoyagerVPN/Uplink`)
 - **License**: GPL-3.0
-- **Current release**: `v0.3.9` (bundled server revision `5`)
+- **Current release**: `v0.3.10` (bundled server revision `5`)
 - **Client platform**: Windows x64 (Rust + Slint UI, includes EasyTier engine and Wintun)
 - **Server platform**: Self-hosted x86-64 VPS with Debian 12 or Ubuntu 24.04 (`systemd`, Python 3, root or passwordless `sudo` SSH access, pinned EasyTier `2.7.1` Linux binary)
 - **Networking**: One Windows adapter connects to multiple networks simultaneously across different servers; each network uses a separate private `/24` subnet
 - **Ports & proxy support**: TCP `80`/`443` (certificate issuance and client API) and UDP `9993` (tunnel); supports a hosting provider's HTTPS proxy forwarding to port `8930` and NAT setups with a forwarded external UDP port
 - **Domain & cloud accounts**: No custom domain or third-party cloud control-plane account required
 - **Credentials & access**: Per-member EasyTier credentials (30-day device credentials auto-renewed on sync while membership is active; leaving or removing a member revokes access)
+- **Backwards compatibility**: Accepts both `langate://` and legacy `uplink://` invitations and migrates seamlessly from existing `%APPDATA%\Uplink` profiles and `uplink-*` VPS server instances
 
 ## Positioning vs. Alternatives
 
-- **vs. Radmin VPN / LogMeIn Hamachi**: Uplink runs on a VPS you control instead of vendor-operated central servers, supports multiple simultaneous networks on one Windows adapter, and includes managed peer SSH and a JSON CLI.
-- **vs. ZeroTier / Tailscale**: Uplink needs no third-party coordination account or external control plane and provisions a game-friendly virtual LAN (`/24` per network) over SSH, while focusing specifically on Windows x64 clients rather than cross-platform device fleets.
+- **vs. Radmin VPN / LogMeIn Hamachi**: Langate runs on a VPS you control instead of vendor-operated central servers, supports multiple simultaneous networks on one Windows adapter, and includes managed peer SSH and a JSON CLI.
+- **vs. ZeroTier / Tailscale**: Langate needs no third-party coordination account or external control plane and provisions a game-friendly virtual LAN (`/24` per network) over SSH, while focusing specifically on Windows x64 clients rather than cross-platform device fleets.
 
 ## Limitations and Non-Goals
 
 - **Windows x64 client only**: There is no macOS or Linux desktop client.
 - **Native file delivery**: Planned for `0.4.0` and not available in `0.3.9`. Agents can still resolve a peer's nickname and virtual IP for an existing file-sharing app.
-- **Human-gated UI actions**: Incoming SSH approvals (`uplinkctl ssh review`) and network ownership transfers (`uplinkctl owner transfer`) open the Uplink UI and return `user_action_required`; agents must not operate those dialogs for the user.
+- **Human-gated UI actions**: Incoming SSH approvals (`langatectl ssh review`) and network ownership transfers (`langatectl owner transfer`) open the Langate UI and return `user_action_required`; agents must not operate those dialogs for the user.
 
-## AI Agent & CLI Reference (`uplinkctl`)
+## AI Agent & CLI Reference (`langatectl`)
 
-- **PATH & installation**: The Windows installer adds `uplinkctl` to the user `PATH`; run `uplinkctl --help` in a new terminal for the installed command inventory.
-- **Bundled skill**: `uplinkctl.exe` embeds the English agent skill (`skills/uplink/SKILL.md`). No MCP server or extra background daemon is required.
-- **Skill commands**: `uplinkctl skill show`, `uplinkctl skill status`, `uplinkctl skill install` (defaults to active Codex home or `~/.codex`, or pass `--skills-dir ABSOLUTE_PATH`).
+- **PATH & installation**: The Windows installer adds `langatectl` to the user `PATH`; run `langatectl --help` in a new terminal for the installed command inventory.
+- **Bundled skill**: `langatectl.exe` embeds the English agent skill (`skills/langate/SKILL.md`). No MCP server or extra background daemon is required.
+- **Skill commands**: `langatectl skill show`, `langatectl skill status`, `langatectl skill install` (defaults to active Codex home or `~/.codex`, or pass `--skills-dir ABSOLUTE_PATH`).
 - **Output & exit codes**: Success and completed diagnoses emit JSON on `stdout` with exit code `0`; missing network or operational errors return `1` with JSON on `stderr`; invalid arguments return `2`.
 - **Finding peers & checking SSH**:
-  - `uplinkctl rooms` / `uplinkctl status` — inspect saved networks and connection health.
-  - `uplinkctl members` / `uplinkctl member find NICK` — resolve a peer's `room`, `member` ID, and virtual IPv4 address.
-  - `uplinkctl ssh status <IPv4>` or `uplinkctl ssh check ROOM MEMBER` — treat SSH as available only when `data.ssh_verified == true` (`null` means that probe stage did not run).
+  - `langatectl rooms` / `langatectl status` — inspect saved networks and connection health.
+  - `langatectl members` / `langatectl member find NICK` — resolve a peer's `room`, `member` ID, and virtual IPv4 address.
+  - `langatectl ssh status <IPv4>` or `langatectl ssh check ROOM MEMBER` — treat SSH as available only when `data.ssh_verified == true` (`null` means that probe stage did not run).
 - **Joining & server updates**:
-  - `uplinkctl join --stdin` — accepts one UTF-8 JSON object with either `{"invite":"..."}` or `{"server":"...","login":"...","password":"..."}` without exposing secrets in arguments.
-  - `uplinkctl vps upgrade` — upgrades an owned VPS using a JSON request on `stdin`.
+  - `langatectl join --stdin` — accepts one UTF-8 JSON object with either `{"invite":"..."}` or `{"server":"...","login":"...","password":"..."}` without exposing secrets in arguments.
+  - `langatectl vps upgrade` — upgrades an owned VPS using a JSON request on `stdin`.
 
 ## Documentation
 
-- [Main README (English)](https://github.com/VoyagerVPN/Uplink/blob/master/README.md): Overview, joining, hosting a network, CLI usage, and source build instructions.
-- [README (Русский)](https://github.com/VoyagerVPN/Uplink/blob/master/README.ru.md): Russian overview and usage guide.
-- [Server & Deployment Guide](https://github.com/VoyagerVPN/Uplink/blob/master/server/README.md): VPS requirements, NAT / HTTPS proxy setup, in-place upgrades, and systemd services.
-- [CLI Reference](https://github.com/VoyagerVPN/Uplink/blob/master/docs/cli.md): Detailed `uplinkctl` commands, JSON output contract, and exit codes.
-- [Agent Skill Definition](https://github.com/VoyagerVPN/Uplink/blob/master/skills/uplink/SKILL.md): Complete operational rules and workflows for AI agents using `uplinkctl`.
-- [License (GPL-3.0)](https://github.com/VoyagerVPN/Uplink/blob/master/LICENSE): GNU General Public License v3.0.
-- [Latest Release](https://github.com/VoyagerVPN/Uplink/releases/latest): Windows installer (`Uplink-Setup.exe`) and release notes.
+- [Main README (English)](https://github.com/VoyagerVPN/Langate/blob/master/README.md): Overview, joining, hosting a network, CLI usage, and source build instructions.
+- [README (Русский)](https://github.com/VoyagerVPN/Langate/blob/master/README.ru.md): Russian overview and usage guide.
+- [Server & Deployment Guide](https://github.com/VoyagerVPN/Langate/blob/master/server/README.md): VPS requirements, NAT / HTTPS proxy setup, in-place upgrades, and systemd services.
+- [CLI Reference](https://github.com/VoyagerVPN/Langate/blob/master/docs/cli.md): Detailed `langatectl` commands, JSON output contract, and exit codes.
+- [Agent Skill Definition](https://github.com/VoyagerVPN/Langate/blob/master/skills/langate/SKILL.md): Complete operational rules and workflows for AI agents using `langatectl`.
+- [License (GPL-3.0)](https://github.com/VoyagerVPN/Langate/blob/master/LICENSE): GNU General Public License v3.0.
+- [Latest Release](https://github.com/VoyagerVPN/Langate/releases/latest): Windows installer (`Langate-Setup.exe`) and release notes.

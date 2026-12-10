@@ -32,29 +32,29 @@ export global UpdateUi {
         : phase == UpdatePhase.invalid ? (target == "" ? UpdateFailure.release : UpdateFailure.package)
         : target == "" ? UpdateFailure.check : UpdateFailure.download;
     out property <string> title: readable ? @tr("What’s new in {}", target)
-        : failed ? @tr("Could not update Uplink") : @tr("Uplink updates");
-    out property <string> hint: phase == UpdatePhase.found ? @tr("Download Uplink {}", target)
+        : failed ? @tr("Could not update Langate") : @tr("Langate updates");
+    out property <string> hint: phase == UpdatePhase.found ? @tr("Download Langate {}", target)
         : phase == UpdatePhase.ready ? @tr("Update {}: notes and installation", target)
-        : phase == UpdatePhase.loading ? @tr("Downloading Uplink {} · {}%", target, percent)
+        : phase == UpdatePhase.loading ? @tr("Downloading Langate {} · {}%", target, percent)
         : phase == UpdatePhase.checking ? @tr("Checking for updates…")
         : phase == UpdatePhase.verifying ? @tr("Verifying package…")
-        : phase == UpdatePhase.restarting ? @tr("Restarting Uplink…")
+        : phase == UpdatePhase.restarting ? @tr("Restarting Langate…")
         : failed ? @tr("View update error")
         : phase == UpdatePhase.updated ? @tr("Update installed")
         : phase == UpdatePhase.current ? @tr("You’re up to date.")
         : @tr("Check for updates");
-    out property <string> failure-detail: cause == UpdateFailure.check ? @tr("Uplink couldn’t reach the update server. Check your internet connection and try again.")
-        : cause == UpdateFailure.release ? @tr("Uplink couldn’t verify the release information. Check again later.")
+    out property <string> failure-detail: cause == UpdateFailure.check ? @tr("Langate couldn’t reach the update server. Check your internet connection and try again.")
+        : cause == UpdateFailure.release ? @tr("Langate couldn’t verify the release information. Check again later.")
         : cause == UpdateFailure.download ? @tr("The download couldn’t finish. Check your internet connection and try again.")
-        : cause == UpdateFailure.storage ? @tr("Uplink couldn’t save the download. Check available disk space and try again.")
+        : cause == UpdateFailure.storage ? @tr("Langate couldn’t save the download. Check available disk space and try again.")
         : cause == UpdateFailure.package ? @tr("The installer failed verification. Try again to download a fresh copy.")
         : cause == UpdateFailure.permission ? @tr("Windows didn’t grant permission to install. Try again and approve the Windows prompt.")
-        : cause == UpdateFailure.busy ? @tr("Another Uplink installation is running. Wait for it to finish and try again.")
+        : cause == UpdateFailure.busy ? @tr("Another Langate installation is running. Wait for it to finish and try again.")
         : cause == UpdateFailure.install-files ? @tr("Setup couldn’t write the update files or register the new version. Check free disk space and access to the installation folder.")
-        : cause == UpdateFailure.client-files ? @tr("Uplink couldn’t find or verify the new client after Setup finished. Try installing the update again.")
-        : cause == UpdateFailure.client-start ? @tr("The update was installed, but the new client didn’t open. Exit Uplink from the tray and open it from Start.")
-        : cause == UpdateFailure.updater ? @tr("The background updater isn’t responding. Exit Uplink from the tray and open it again.")
-        : @tr("Setup couldn’t complete the installation. Try again. If it still fails, share the Uplink update log with support.");
+        : cause == UpdateFailure.client-files ? @tr("Langate couldn’t find or verify the new client after Setup finished. Try installing the update again.")
+        : cause == UpdateFailure.client-start ? @tr("The update was installed, but the new client didn’t open. Exit Langate from the tray and open it from Start.")
+        : cause == UpdateFailure.updater ? @tr("The background updater isn’t responding. Exit Langate from the tray and open it again.")
+        : @tr("Setup couldn’t complete the installation. Try again. If it still fails, share the Langate update log with support.");
     out property <bool> retry-available: cause != UpdateFailure.client-start && cause != UpdateFailure.updater;
     public function open-history() {
         history-open = true;
@@ -167,7 +167,7 @@ export component VersionHistoryHint inherits Rectangle {
         background: root.surface; border-radius: 6px;
         content := VerticalLayout {
             padding: 9px;
-            Label { text: @tr("Click the version number to see what changed in Uplink."); wrap: word-wrap; font-size: 12px; }
+            Label { text: @tr("Click the version number to see what changed in Langate."); wrap: word-wrap; font-size: 12px; }
         }
     }
     TouchArea {}

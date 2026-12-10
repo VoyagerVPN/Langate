@@ -1,5 +1,5 @@
 param(
-    [ValidatePattern('^Uplink-QA-[a-z0-9]+$')][string]$TestProduct,
+    [ValidatePattern('^Langate-QA-[a-z0-9]+$')][string]$TestProduct,
     [switch]$TestElevation
 )
 $ErrorActionPreference='Stop'
@@ -21,22 +21,22 @@ try {
         Expand-Archive -LiteralPath $zip -DestinationPath $sdk -Force
     }
     & .\dev.ps1 perf
-    if ($LASTEXITCODE) {throw 'Uplink build failed'}
-    $product=if ($TestProduct) {$TestProduct} else {'Uplink'}
-    $protocol=if ($TestProduct) {$TestProduct} else {'uplink'}
+    if ($LASTEXITCODE) {throw 'Langate build failed'}
+    $product=if ($TestProduct) {$TestProduct} else {'Langate'}
+    $protocol=if ($TestProduct) {$TestProduct} else {'langate'}
     $version=([regex]::Match((Get-Content Cargo.toml -Raw),'(?m)^version = "(\d+\.\d+\.\d+)"')).Groups[1].Value
     $bin=Join-Path $repo '.cache/target/perf'
-    $reader=[IO.BinaryReader]::new([IO.File]::OpenRead((Join-Path $bin 'uplink.exe')))
+    $reader=[IO.BinaryReader]::new([IO.File]::OpenRead((Join-Path $bin 'langate.exe')))
     try {
         $reader.BaseStream.Position=0x3c
         $reader.BaseStream.Position=$reader.ReadUInt32()+4
-        if ($reader.ReadUInt16() -ne 0x8664) {throw 'Uplink requires an x64 build'}
+        if ($reader.ReadUInt16() -ne 0x8664) {throw 'Langate requires an x64 build'}
     } finally {$reader.Dispose()}
     $engine=& (Join-Path $PSScriptRoot 'engine.ps1') -Cache (Join-Path $repo '.cache/easytier-271')
     $openssh=& (Join-Path $PSScriptRoot 'openssh.ps1') -Cache (Join-Path $repo '.cache/openssh-peer-lab')
-    $inputs=@("$bin/uplink.exe","$bin/uplink-window.exe","$bin/uplinkctl.exe","$bin/uplinkctl-launcher.exe","$bin/uplink-network-service.exe",
-        "$engine/uplink-engine.exe","$engine/wintun.dll","$engine/Packet.dll","$engine/WinDivert64.sys","$engine/WinDivert.dll","$engine/WinDivert-LICENSE.txt",
-        'installer/client-location.ps1','installer/manage-service.ps1','installer/cleanup-user.ps1','installer/run-elevated.ps1','installer/EasyTier-LICENSE.txt','assets/fonts/Inter-LICENSE.txt','installer/uplink.nsi')
+    $inputs=@("$bin/langate.exe","$bin/langate-window.exe","$bin/langatectl.exe","$bin/langatectl-launcher.exe","$bin/langate-network-service.exe",
+        "$engine/langate-engine.exe","$engine/wintun.dll","$engine/Packet.dll","$engine/WinDivert64.sys","$engine/WinDivert.dll","$engine/WinDivert-LICENSE.txt",
+        'installer/client-location.ps1','installer/manage-service.ps1','installer/cleanup-user.ps1','installer/run-elevated.ps1','installer/EasyTier-LICENSE.txt','assets/fonts/Inter-LICENSE.txt','installer/langate.nsi')
     $inputs += Get-ChildItem -LiteralPath $openssh -File | Sort-Object Name | Select-Object -ExpandProperty FullName
     $hashes=($inputs | ForEach-Object {(Get-FileHash -LiteralPath $_).Hash}) -join ''
     $alg=[Security.Cryptography.SHA256]::Create()
@@ -44,7 +44,7 @@ try {
     $output=Join-Path $out "$product-Setup.exe"
     $defines=@("/DENGINE=$engine", "/DOPENSSH=$openssh", "/DPRODUCT=$product", "/DPROTOCOL=$protocol", "/DVERSION=$version", "/DTAG=$tag", "/DBIN=$bin", "/DOUTPUT=$output")
     if ($TestElevation) {$defines+='/DQA_ELEVATION'}
-    & $compiler '/INPUTCHARSET' 'UTF8' '/V2' @defines (Join-Path $PSScriptRoot 'uplink.nsi')
+    & $compiler '/INPUTCHARSET' 'UTF8' '/V2' @defines (Join-Path $PSScriptRoot 'langate.nsi')
     if ($LASTEXITCODE) {throw 'NSIS build failed'}
     Write-Output $output
 } finally {Pop-Location}

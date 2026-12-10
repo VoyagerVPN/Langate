@@ -2,7 +2,7 @@ use std::{
     io, ptr,
     sync::atomic::{AtomicIsize, Ordering},
 };
-use uplink::control;
+use langate::control;
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
     System::LibraryLoader::GetModuleHandleW,

@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 use std::{io, path::Path};
-use uplink::{
+use langate::{
     changed, peers,
     settings::{
         self,
@@ -37,7 +37,7 @@ pub fn join_from_stdin(path: &Path) -> io::Result<Value> {
     let input = serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
         .map_err(|_| invalid())?;
     match input {
-        JoinInput::Invitation { invite } if uplink::invite::accepts_invite(&invite) => {
+        JoinInput::Invitation { invite } if langate::invite::accepts_invite(&invite) => {
             settings::join_headless(path, &invite)?
         }
         JoinInput::Credentials {
@@ -158,7 +158,7 @@ pub fn execute(path: &Path, args: &[&str]) -> io::Result<Value> {
             if live.server_revision.unwrap_or_default() < 5 {
                 return Err(io::Error::new(
                     io::ErrorKind::Unsupported,
-                    "Explicit role assignment requires server revision 5. The network owner can use Uplink's member settings on this server.",
+                    "Explicit role assignment requires server revision 5. The network owner can use Langate's member settings on this server.",
                 ));
             }
             live.manage(
@@ -227,7 +227,7 @@ pub fn execute(path: &Path, args: &[&str]) -> io::Result<Value> {
         ["ssh", "review"] | ["owner", "transfer"] => {
             super::change_window(true)?;
             let instruction = if args[0] == "ssh" {
-                "Open Notifications in Uplink and review the incoming request on this PC."
+                "Open Notifications in Langate and review the incoming request on this PC."
             } else {
                 "The current owner must open network settings, choose the new owner, and personally confirm the transfer."
             };

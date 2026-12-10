@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Setup, [ValidatePattern('^Uplink-QA-[a-z0-9]+$')][string]$Product='Uplink-QA-serviceverify',
+﻿param([Parameter(Mandatory)][string]$Setup, [ValidatePattern('^Langate-QA-[a-z0-9]+$')][string]$Product='Langate-QA-serviceverify',
       [string]$PreviousSetup)
 $ErrorActionPreference='Stop'
 $exe=(Resolve-Path -LiteralPath $Setup).Path
@@ -24,10 +24,10 @@ function Assert-CliOnPath {
     Push-Location $env:TEMP
     try {
         $env:Path=([Environment]::GetEnvironmentVariable('Path','Machine') + ';' + ($entries -join ';'))
-        $command=(Get-Command uplinkctl.exe -CommandType Application -All | Where-Object Source -eq (Join-Path $bin 'uplinkctl.exe'))
+        $command=(Get-Command langatectl.exe -CommandType Application -All | Where-Object Source -eq (Join-Path $bin 'langatectl.exe'))
         if (!$command) {throw 'Installed CLI is missing'}
-        $help=if ((Get-Command uplinkctl).Source -eq $command.Source) {uplinkctl --help} else {& $command --help}
-        if ($LASTEXITCODE -or !($help -match 'uplinkctl')) {throw 'CLI help failed outside install directory'}
+        $help=if ((Get-Command langatectl).Source -eq $command.Source) {langatectl --help} else {& $command --help}
+        if ($LASTEXITCODE -or !($help -match 'langatectl')) {throw 'CLI help failed outside install directory'}
     } finally {Pop-Location; $env:Path=$oldPath}
 }
 try {
@@ -38,7 +38,7 @@ try {
     Assert-CliOnPath
     Invoke-Setup $exe "/S /D=$dir"
     Assert-CliOnPath
-    $client=(Get-ItemPropertyValue $key InstallLocation) + '\uplink.exe'
+    $client=(Get-ItemPropertyValue $key InstallLocation) + '\langate.exe'
     if (!(Test-Path -LiteralPath $client) -or (Split-Path (Split-Path (Split-Path $client))) -ne $dir) {throw 'Custom client missing'}
     Invoke-Setup $exe '/S'
     Assert-CliOnPath
@@ -53,7 +53,7 @@ try {
         try {Invoke-Setup $un "/S _?=$machine"} finally {Remove-Item -LiteralPath $un}
     }
 }
-if (([Environment]::GetEnvironmentVariable('Path','User') -split ';') -contains $bin -or (Test-Path -LiteralPath (Join-Path $bin 'uplinkctl.exe'))) {throw 'Uninstall left the CLI registration behind'}
+if (([Environment]::GetEnvironmentVariable('Path','User') -split ';') -contains $bin -or (Test-Path -LiteralPath (Join-Path $bin 'langatectl.exe'))) {throw 'Uninstall left the CLI registration behind'}
 if ([Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Environment','Path',$null) -cne $originalPath) {throw 'Uninstall changed unrelated PATH entries'}
 if ((Test-Path -LiteralPath $client) -or (Test-Path $key) -or ((Get-Content -LiteralPath (Join-Path $dir 'user-file.txt')) -ne 'keep')) {throw 'Uninstall cleanup mismatch'}
 Remove-Item -LiteralPath (Join-Path $dir 'user-file.txt')

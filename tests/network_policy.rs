@@ -1,4 +1,4 @@
-use uplink::{invite, settings};
+use langate::{invite, settings};
 #[test]
 fn disabled_link_is_rejected_even_after_leaving() {
     let dir = tempfile::tempdir().unwrap();

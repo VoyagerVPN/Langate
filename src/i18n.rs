@@ -41,7 +41,7 @@ pub fn current() -> String {
 
 pub fn launch_error(error: &dyn std::fmt::Display) -> Vec<u16> {
     let code = current();
-    let title = message(&code, "Cannot open Uplink.");
+    let title = message(&code, "Cannot open Langate.");
     let detail = error.to_string();
     format!("{title}\n{}\0", error_message(&code, &detail))
         .encode_utf16()

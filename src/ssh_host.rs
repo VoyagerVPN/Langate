@@ -454,7 +454,7 @@ fn start_with(package: &Path, spec: &HostSpec) -> io::Result<(Host, SshGrant)> {
             Err(e) => return Err(e),
         }
     }
-    Err(io::Error::other("Uplink could not start the SSH listener."))
+    Err(io::Error::other("Langate could not start the SSH listener."))
 }
 
 fn ssh_command(openssh: &Path, executable: &str) -> Command {
@@ -701,7 +701,7 @@ fn listen_with(
     let deadline = Instant::now() + Duration::from_secs(5);
     while TcpStream::connect_timeout(&address.into(), Duration::from_millis(100)).is_err() {
         if listener.process.try_wait()?.is_some() || Instant::now() >= deadline {
-            return Err(io::Error::other("Uplink could not start the SSH listener."));
+            return Err(io::Error::other("Langate could not start the SSH listener."));
         }
         thread::sleep(Duration::from_millis(60));
     }

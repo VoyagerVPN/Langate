@@ -1,7 +1,7 @@
 use super::{RoomWindow, UpdatePhase, UpdateUi, apply_language, apply_rooms};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::{io, rc::Rc, time::Duration};
-use uplink::{invite, settings};
+use langate::{invite, settings};
 
 fn start(ui: &RoomWindow, phase: UpdatePhase, timer: &Rc<Timer>) {
     let update = ui.global::<UpdateUi>();
@@ -111,7 +111,7 @@ pub fn run(ui: &RoomWindow, scene: &str) -> Result<(), Box<dyn std::error::Error
                     "Once the download finishes, you choose when to restart.",
                 ]
                 .map(|s| super::ReleaseNote {
-                    text: uplink::i18n::message(&lang, s).into(),
+                    text: langate::i18n::message(&lang, s).into(),
                     bullet: true,
                     ..Default::default()
                 })

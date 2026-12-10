@@ -15,7 +15,7 @@ use std::{
     thread,
     time::Duration,
 };
-use uplink::{changed, control, settings};
+use langate::{changed, control, settings};
 use windows_sys::Win32::{
     Foundation::POINT,
     Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
@@ -81,7 +81,7 @@ pub fn run(x: i32, y: i32, light_taskbar: bool) -> Result<(), Box<dyn std::error
             let RawWindowHandle::Win32(handle) =
                 native.window_handle().map_err(io::Error::other)?.as_raw()
             else {
-                return Err(io::Error::other("Cannot initialize the Uplink tray menu"));
+                return Err(io::Error::other("Cannot initialize the Langate tray menu"));
             };
             input::MenuInput::install(handle.hwnd.get() as _)
         }
@@ -165,7 +165,7 @@ pub fn run(x: i32, y: i32, light_taskbar: bool) -> Result<(), Box<dyn std::error
     if let Some(worker) = power.take() {
         worker
             .join()
-            .map_err(|_| io::Error::other("Uplink power operation failed"))?;
+            .map_err(|_| io::Error::other("Langate power operation failed"))?;
     }
     if let Some(err) = error.lock().unwrap().take() {
         return Err(err.into());
@@ -202,7 +202,7 @@ fn apply_choice(path: &Path, choice: TrayChoice) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use uplink::{invite, settings};
+    use langate::{invite, settings};
 
     #[test]
     fn tray_power_preserves_the_network_and_icon_mode() {

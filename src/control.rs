@@ -19,7 +19,7 @@ fn scoped_name_at(base: &str, path: &std::path::Path) -> Vec<u16> {
 pub fn class() -> *const u16 {
     static CLASS: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
     CLASS
-        .get_or_init(|| scoped_name("Uplink.Room.Tray.v2"))
+        .get_or_init(|| scoped_name("Langate.Room.Tray.v2"))
         .as_ptr()
 }
 pub const SHOW: u32 = WM_APP + 20;
@@ -41,7 +41,7 @@ pub fn tray_pid() -> Option<u32> {
 }
 
 pub fn tray_pid_at(path: &std::path::Path) -> Option<u32> {
-    let class = scoped_name_at("Uplink.Room.Tray.v2", path);
+    let class = scoped_name_at("Langate.Room.Tray.v2", path);
     let tray = unsafe { FindWindowW(class.as_ptr(), ptr::null()) };
     let mut pid = 0;
     if !tray.is_null() {
@@ -66,7 +66,7 @@ pub fn allow_tray_focus() {
 pub fn send(message: u32) -> io::Result<usize> {
     let target = tray_window();
     if target.is_null() {
-        return Err(io::Error::other("Uplink is not running"));
+        return Err(io::Error::other("Langate is not running"));
     }
     if message == UPDATE_INSTALL {
         allow_tray_focus();

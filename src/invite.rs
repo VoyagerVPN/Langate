@@ -1,16 +1,25 @@
-pub const INVITATION: &str = "uplink://join/after-hours";
+pub const INVITATION: &str = "langate://join/after-hours";
 
-pub const COOP: &str = "uplink://coop.example/rooms/coop";
-pub const ARENA: &str = "uplink://join/arena";
-pub const PINE: &str = "uplink://join/pine";
-pub const NIGHT: &str = "uplink://join/night";
+pub const COOP: &str = "langate://coop.example/rooms/coop";
+pub const ARENA: &str = "langate://join/arena";
+pub const PINE: &str = "langate://join/pine";
+pub const NIGHT: &str = "langate://join/night";
 pub const NETWORKS: [&str; 5] = [INVITATION, COOP, ARENA, PINE, NIGHT];
+const LEGACY_NETWORKS: [(&str, &str); 5] = [
+    ("uplink://join/after-hours", INVITATION),
+    ("uplink://coop.example/rooms/coop", COOP),
+    ("uplink://join/arena", ARENA),
+    ("uplink://join/pine", PINE),
+    ("uplink://join/night", NIGHT),
+];
 
 pub fn canonical(value: &str) -> Option<&'static str> {
     let value = value.trim();
+    let bare = value.strip_suffix("?via=qr").unwrap_or(value);
     NETWORKS
         .into_iter()
-        .find(|&url| url == value.strip_suffix("?via=qr").unwrap_or(value))
+        .find(|&url| url == bare)
+        .or_else(|| LEGACY_NETWORKS.into_iter().find_map(|(old, url)| (old == bare).then_some(url)))
 }
 
 #[cfg(test)]
@@ -20,6 +29,9 @@ mod tests {
     #[test]
     fn private_instance_invites_require_a_host_and_a_single_secret() {
         let token = "a".repeat(64);
+        assert!(accepts_invite(&format!(
+            "langate://lan.example/invite/{token}"
+        )));
         assert!(accepts_invite(&format!(
             "uplink://lan.example/invite/{token}"
         )));
@@ -31,20 +43,21 @@ mod tests {
             "",
         ] {
             assert!(!accepts_invite(&format!(
-                "uplink://{authority}/invite/{token}"
+                "langate://{authority}/invite/{token}"
             )));
         }
         assert!(!accepts_invite(&format!(
-            "uplink://lan.example/invite/{token}/extra"
+            "langate://lan.example/invite/{token}/extra"
         )));
     }
 
     #[test]
     fn opens_only_the_known_room_link() {
+        assert!(accepts_invite("  langate://join/after-hours  "));
         assert!(accepts_invite("  uplink://join/after-hours  "));
-        assert!(!accepts_invite("uplink://join/unknown"));
+        assert!(!accepts_invite("langate://join/unknown"));
         assert!(!accepts_invite(
-            "https://example.org/?url=uplink://join/after-hours"
+            "https://example.org/?url=langate://join/after-hours"
         ));
     }
 }
@@ -54,10 +67,11 @@ pub fn accepts_invite(value: &str) -> bool {
 }
 
 pub fn instance_link(value: &str) -> Option<(&str, &str)> {
-    let (host, secret) = value
-        .trim()
-        .strip_prefix("uplink://")?
-        .split_once("/invite/")?;
+    let trimmed = value.trim();
+    let rest = trimmed
+        .strip_prefix("langate://")
+        .or_else(|| trimmed.strip_prefix("uplink://"))?;
+    let (host, secret) = rest.split_once("/invite/")?;
     (valid_host(host)
         && secret.len() == 64
         && secret

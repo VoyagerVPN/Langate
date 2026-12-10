@@ -1,5 +1,5 @@
 #![windows_subsystem = "windows"]
-use uplink::{changed, control, invite, settings};
+use langate::{changed, control, invite, settings};
 mod tray;
 mod update_worker;
 mod window_process;
@@ -14,12 +14,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::w;
 
 fn report(error: &dyn std::fmt::Display) {
-    let message = uplink::i18n::launch_error(error);
+    let message = langate::i18n::launch_error(error);
     unsafe {
         MessageBoxW(
             ptr::null_mut(),
             message.as_ptr(),
-            w!("Uplink"),
+            w!("Langate"),
             MB_OK | MB_ICONERROR,
         );
     }
@@ -46,7 +46,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if !handle.is_null() {
             let owner = unsafe { OwnedHandle::from_raw_handle(handle) };
             if unsafe { WaitForSingleObject(owner.as_raw_handle(), 30000) } != WAIT_OBJECT_0 {
-                return Err(io::Error::other("Previous Uplink process is still running").into());
+                return Err(io::Error::other("Previous Langate process is still running").into());
             }
         }
         true
@@ -69,7 +69,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Ok((unsafe { OwnedHandle::from_raw_handle(raw) }, existing))
     };
     let (event, existing) =
-        create(control::scoped_name("Local\\Uplink.Room.Activate.v2").as_ptr())?;
+        create(control::scoped_name("Local\\Langate.Room.Activate.v2").as_ptr())?;
     let background = args.first().is_some_and(|arg| arg == "--background");
     if !existing {
         settings::start_session(&settings::path()?)?;

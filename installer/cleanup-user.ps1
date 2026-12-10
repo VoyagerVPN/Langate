@@ -1,5 +1,5 @@
 ﻿param(
-    [Parameter(Mandatory)][ValidatePattern('^(Uplink|Uplink-QA-[a-z0-9]+)$')][string]$Product,
+    [Parameter(Mandatory)][ValidatePattern('^(Langate|Langate-QA-[a-z0-9]+)$')][string]$Product,
     [switch]$Purge
 )
 $ErrorActionPreference='Stop'
@@ -10,7 +10,7 @@ $profile=Join-Path $roaming $Product
 $localData=Join-Path $local $Product
 function Check-Path($path) {
     $item=Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
-    if ($item -and $item.Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Unexpected redirected Uplink directory'}
+    if ($item -and $item.Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Unexpected redirected Langate directory'}
 }
 function Remove-Empty($path) {
     if ([IO.Directory]::Exists($path) -and !(Get-ChildItem -LiteralPath $path -Force)) {[IO.Directory]::Delete($path)}
@@ -74,7 +74,7 @@ if ([IO.Directory]::Exists($profile)) {
     $updates=Join-Path $profile 'update-cache'
     Check-Path $updates
     if ([IO.Directory]::Exists($updates)) {
-        foreach ($file in Get-ChildItem -LiteralPath $updates -File -Filter 'uplink-update-*.exe') {[IO.File]::Delete($file.FullName)}
+        foreach ($file in Get-ChildItem -LiteralPath $updates -File | Where-Object { $_.Name -like 'langate-update-*.exe' -or $_.Name -like 'uplink-update-*.exe' }) {[IO.File]::Delete($file.FullName)}
         Remove-Empty $updates
     }
     $rootsKey=Get-Item -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$Product\Roots" -ErrorAction SilentlyContinue

@@ -1,9 +1,9 @@
 use serde_json::json;
-use uplink::vps::Creation;
+use langate::vps::Creation;
 
 #[test]
 fn ssh_port_accepts_a_pasted_five_digit_value() {
-    use uplink::vps::field_error;
+    use langate::vps::field_error;
     assert_eq!(field_error("port", "22141\r\n"), "");
     for invalid in ["22\n141", "0", "65536"] {
         assert!(!field_error("port", invalid).is_empty());

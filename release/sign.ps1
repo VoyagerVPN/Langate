@@ -4,7 +4,7 @@ $name = 'VoyagerVPN.Uplink.Release.v1'
 $provider = [Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider
 $publicFile = Join-Path $PSScriptRoot 'public-key.txt'
 if (![Security.Cryptography.CngKey]::Exists($name,$provider)) {
-    if (!$Initialize -or (Test-Path $publicFile)) { throw 'Original Uplink signing key is required on this publisher account.' }
+    if (!$Initialize -or (Test-Path $publicFile)) { throw 'Original Langate signing key is required on this publisher account.' }
     $parameters = [Security.Cryptography.CngKeyCreationParameters]::new()
     $parameters.Provider = $provider
     $parameters.KeyUsage = [Security.Cryptography.CngKeyUsages]::Signing
@@ -16,7 +16,7 @@ try {
     $xy = $key.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob)
     $public = [Convert]::ToBase64String([byte[]](@(4) + $xy[8..71]))
     if ($Initialize -and !(Test-Path $publicFile)) { [IO.File]::WriteAllText($publicFile,$public) }
-    if ([IO.File]::ReadAllText($publicFile).Trim() -cne $public) { throw 'Signing key differs from the key trusted by Uplink.' }
+    if ([IO.File]::ReadAllText($publicFile).Trim() -cne $public) { throw 'Signing key differs from the key trusted by Langate.' }
     if ($Initialize) { return }
     if ($Version -cnotmatch '^\d+\.\d+\.\d+$' -or (Get-Item -LiteralPath $Setup).VersionInfo.FileVersion -cne $Version) {throw 'Installer version mismatch'}
     $revision = [uint16]0
@@ -32,7 +32,7 @@ try {
             }
         }
     }
-    $manifest = [ordered]@{product='VoyagerVPN/Uplink'; version=$Version; size=(Get-Item -LiteralPath $Setup).Length;
+    $manifest = [ordered]@{product='VoyagerVPN/Langate'; version=$Version; size=(Get-Item -LiteralPath $Setup).Length;
         sha256=(Get-FileHash -LiteralPath $Setup).Hash.ToLowerInvariant(); client_sha256=(Get-FileHash -LiteralPath $Client).Hash.ToLowerInvariant();
         server_revision=$revision;
         notes=[IO.File]::ReadAllText((Resolve-Path -LiteralPath $Notes)).Trim(); history=$history}

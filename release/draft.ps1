@@ -1,6 +1,6 @@
 param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version)
 $ErrorActionPreference = 'Stop'
-$repo = 'VoyagerVPN/Uplink'
+$repo = 'VoyagerVPN/Langate'
 Push-Location (Split-Path $PSScriptRoot)
 try {
     if (git status --porcelain) { throw 'Commit the reviewed sources before building a release.' }
@@ -15,16 +15,16 @@ try {
     if ($LASTEXITCODE) {throw 'Client tests failed.'}
     & ./installer/build.ps1
     if ($LASTEXITCODE) {throw 'Installer build failed.'}
-    $setup = (Resolve-Path .cache/packages/Uplink-Setup.exe).Path
-    $manifest = Join-Path (Split-Path $setup) 'uplink-release.json'
-    & ./release/sign.ps1 -Setup $setup -Client .cache/target/perf/uplink.exe -Version $Version -Notes $notes -Output $manifest
+    $setup = (Resolve-Path .cache/packages/Langate-Setup.exe).Path
+    $manifest = Join-Path (Split-Path $setup) 'langate-release.json'
+    & ./release/sign.ps1 -Setup $setup -Client .cache/target/perf/langate.exe -Version $Version -Notes $notes -Output $manifest
     $env:CARGO_HOME=Join-Path $PWD '.cache/cargo'
     $env:CARGO_TARGET_DIR=Join-Path $PWD '.cache/target'
     if (Test-Path .cache/rustup) {$env:RUSTUP_HOME=Join-Path $PWD '.cache/rustup'}
     $env:PATH=(Join-Path $env:CARGO_HOME 'bin')+';'+$env:PATH
     cargo test --locked --lib publisher_manifest_matches_built_windows_package -- --ignored
     if ($LASTEXITCODE) {throw 'Signed release verification failed.'}
-    gh release create "v$Version" $setup $manifest --repo $repo --draft --target $sha --title "Uplink $Version" --notes-file $notes
+    gh release create "v$Version" $setup $manifest --repo $repo --draft --target $sha --title "Langate $Version" --notes-file $notes
     if ($LASTEXITCODE) {throw 'Could not create the GitHub release draft.'}
     Get-FileHash -LiteralPath $setup,$manifest | Format-Table -AutoSize
 } finally {Pop-Location}

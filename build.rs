@@ -12,8 +12,8 @@ fn build_language_catalog() {
             continue;
         }
         let code = dir.file_name().into_string().unwrap();
-        let file = dir.path().join("LC_MESSAGES/uplink.po");
-        let po = rspolib::pofile(file.to_str().unwrap()).expect("Uplink language catalog");
+        let file = dir.path().join("LC_MESSAGES/langate.po");
+        let po = rspolib::pofile(file.to_str().unwrap()).expect("Langate language catalog");
         let name = po
             .metadata
             .get("X-Display-Name")
@@ -64,11 +64,11 @@ fn main() {
     let config = slint_build::CompilerConfiguration::new()
         .with_default_translation_context(slint_build::DefaultTranslationContext::None)
         .with_bundled_translations("lang");
-    slint_build::compile_with_config("ui/room.slint", config).expect("Uplink UI");
+    slint_build::compile_with_config("ui/room.slint", config).expect("Langate UI");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut resource = winresource::WindowsResource::new();
         for (id, icon) in [
-            ("1", "uplink"),
+            ("1", "langate"),
             ("2", "light"),
             ("3", "dark"),
             ("4", "unknown"),
@@ -83,19 +83,19 @@ fn main() {
             println!("cargo:rerun-if-changed={path}");
             resource.set_icon_with_id(&path, id);
         }
-        resource.set("ProductName", "Uplink");
+        resource.set("ProductName", "Langate");
         for (binary, description) in [
-            ("uplink", "Uplink"),
-            ("uplink-window", "Uplink"),
-            ("uplinkctl", "Uplink CLI"),
-            ("uplink-network-service", "Uplink Network Service"),
+            ("langate", "Langate"),
+            ("langate-window", "Langate"),
+            ("langatectl", "Langate CLI"),
+            ("langate-network-service", "Langate Network Service"),
         ] {
             resource
                 .set("FileDescription", description)
                 .set("InternalName", binary)
                 .set("OriginalFilename", &format!("{binary}.exe"))
                 .compile_for(binary)
-                .expect("Uplink Windows resources");
+                .expect("Langate Windows resources");
         }
     }
 }

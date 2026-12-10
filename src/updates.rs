@@ -30,11 +30,12 @@ use std::{
     process::{Command, Stdio},
 };
 
-const REPO: &str = "VoyagerVPN/Uplink";
+const REPO: &str = "VoyagerVPN/Langate";
+const LEGACY_REPO: &str = "VoyagerVPN/Uplink";
 const MAX_PACKAGE: u64 = 128 * 1024 * 1024;
 const MAX_MANIFEST: u64 = 64 * 1024;
 const MAX_RELEASE_NOTES: usize = 32 * 1024;
-const SETUP: &str = "Uplink-Setup.exe";
+const SETUP: &str = "Langate-Setup.exe";
 include!(concat!(env!("OUT_DIR"), "/release_history.rs"));
 
 fn versioned_notes<'a>(
@@ -58,7 +59,7 @@ pub fn installed_notes(current: &str) -> String {
 }
 
 fn invalid() -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, "Invalid Uplink update")
+    io::Error::new(io::ErrorKind::InvalidData, "Invalid Langate update")
 }
 #[derive(Clone, Debug, Deserialize)]
 pub struct Release {
@@ -108,7 +109,7 @@ fn verified(bytes: &[u8], public: &[u8], current: &str, tag: &str) -> io::Result
             && s.bytes()
                 .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
     };
-    if release.product != REPO
+    if !matches!(release.product.as_str(), REPO | LEGACY_REPO)
         || !newer_stable(current, tag)
         || tag.strip_prefix('v') != Some(&release.version)
         || !(1..=MAX_PACKAGE).contains(&release.size)
@@ -145,7 +146,7 @@ fn fetch(url: &str, limit: u64, mut write: impl FnMut(&[u8]) -> io::Result<()>) 
             "--max-time",
             "180",
             "--user-agent",
-            concat!("Uplink/", env!("CARGO_PKG_VERSION")),
+            concat!("Langate/", env!("CARGO_PKG_VERSION")),
             "--write-out",
             "%{stderr}%{http_code}",
             "--url",
@@ -203,7 +204,7 @@ pub fn latest(current: &str) -> io::Result<Option<Release>> {
         prerelease: bool,
     }
     let data = match small(
-        "https://api.github.com/repos/VoyagerVPN/Uplink/releases/latest",
+        "https://api.github.com/repos/VoyagerVPN/Langate/releases/latest",
         512 * 1024,
     ) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -216,7 +217,7 @@ pub fn latest(current: &str) -> io::Result<Option<Release>> {
     let key = STANDARD
         .decode(include_str!("../release/public-key.txt").trim())
         .map_err(|_| invalid())?;
-    let signed = small(&asset(&gh.tag_name, "uplink-release.json"), MAX_MANIFEST)?;
+    let signed = small(&asset(&gh.tag_name, "langate-release.json"), MAX_MANIFEST)?;
     verified(&signed, &key, current, &gh.tag_name).map(Some)
 }
 fn hash(mut file: &File) -> io::Result<String> {
@@ -239,7 +240,7 @@ pub fn clean_staging(dir: &Path) {
         for item in files.flatten() {
             let name = item.file_name();
             let name = name.to_string_lossy();
-            if name.starts_with("uplink-update-")
+            if (name.starts_with("langate-update-") || name.starts_with("uplink-update-"))
                 && name.ends_with(".exe")
                 && item.file_type().is_ok_and(|t| t.is_file())
             {
@@ -257,7 +258,7 @@ impl Release {
     ) -> io::Result<Package> {
         fs::create_dir_all(directory)?;
         let mut f = tempfile::Builder::new()
-            .prefix("uplink-update-")
+            .prefix("langate-update-")
             .suffix(".exe")
             .tempfile_in(directory)?;
         let mut received = 0;
@@ -311,10 +312,10 @@ impl Release {
                 .status()?;
             installer_exit = status.code();
             if !status.success() {
-                return Err(io::Error::other("Uplink Setup failed"));
+                return Err(io::Error::other("Langate Setup failed"));
             }
             stage = InstallStage::LocateClient;
-            let exe = installed_client("Uplink")?;
+            let exe = installed_client("Langate")?;
             stage = InstallStage::VerifyClient;
             let _client = locked(&exe, &self.client_sha256)?;
             stage = InstallStage::LaunchClient;
@@ -376,7 +377,13 @@ fn install_failure(stage: InstallStage, exit: Option<i32>, error: &io::Error) ->
 pub fn installed_client(product: &str) -> io::Result<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::{Win32::{Foundation::ERROR_FILE_NOT_FOUND, System::Registry::*}, core::w};
-    if product != "Uplink" && !product.strip_prefix("Uplink-QA-").is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())) {
+    let valid_qa = |prefix: &str| {
+        product
+            .strip_prefix(prefix)
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+    };
+    let is_legacy = product == "Uplink" || valid_qa("Uplink-QA-");
+    if product != "Langate" && !valid_qa("Langate-QA-") && !is_legacy {
         return Err(invalid());
     }
     let mut path = vec![0u16; 32768];
@@ -402,7 +409,8 @@ pub fn installed_client(product: &str) -> io::Result<PathBuf> {
     if !dir.is_absolute() {
         return Err(invalid());
     }
-    Ok(dir.join("uplink.exe"))
+    let bin = if is_legacy { "uplink.exe" } else { "langate.exe" };
+    Ok(dir.join(bin))
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -633,7 +641,7 @@ mod tests {
             .decode(include_str!("../release/public-key.txt").trim())
             .unwrap();
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let bytes = fs::read(root.join(".cache/packages/uplink-release.json")).unwrap();
+        let bytes = fs::read(root.join(".cache/packages/langate-release.json")).unwrap();
         let r = verified(
             &bytes,
             &key,
@@ -644,7 +652,7 @@ mod tests {
         let pkg = locked(&root.join(".cache/packages").join(SETUP), &r.sha256).unwrap();
         assert_eq!(pkg.metadata().unwrap().len(), r.size);
         locked(
-            &root.join(".cache/target/perf/uplink.exe"),
+            &root.join(".cache/target/perf/langate.exe"),
             &r.client_sha256,
         )
         .unwrap();

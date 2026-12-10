@@ -4,7 +4,7 @@ use std::process::Command;
 fn headless_join_saves_the_network_without_starting_a_window() {
     let profile = tempfile::tempdir().unwrap();
     let ctl = |args: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_uplinkctl"))
+        let output = Command::new(env!("CARGO_BIN_EXE_langatectl"))
             .args(args)
             .env("UPLINK_PREFS_DIR", profile.path())
             .output()
@@ -21,14 +21,14 @@ fn headless_join_saves_the_network_without_starting_a_window() {
     let rooms = ctl(&["rooms"]);
     assert_eq!(
         rooms["data"]["rooms"][0]["url"],
-        "uplink://join/after-hours"
+        "langate://join/after-hours"
     );
 }
 
 #[test]
 fn headless_join_reports_https_failure_for_an_unreachable_server() {
     let profile = tempfile::tempdir().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_uplinkctl"))
+    let output = Command::new(env!("CARGO_BIN_EXE_langatectl"))
         .args([
             "join",
             "--headless",
@@ -41,6 +41,6 @@ fn headless_join_reports_https_failure_for_an_unreachable_server() {
     assert!(!output.status.success());
     let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
     assert!(error["message"].is_string());
-    let log = std::fs::read_to_string(profile.path().join("Uplink/last-join.log")).unwrap();
+    let log = std::fs::read_to_string(profile.path().join("Langate/last-join.log")).unwrap();
     assert!(log.contains("operation=http_bootstrap"));
 }

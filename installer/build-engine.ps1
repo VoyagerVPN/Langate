@@ -33,8 +33,8 @@ if (!(Test-Path -LiteralPath "$source/.extracted")) {
 }
 $dest=Join-Path $upstream 'easytier/src/bin'
 New-Item -ItemType Directory -Force $dest | Out-Null
-$entry=Join-Path $repo 'transport/windows/uplink-engine.rs'
-if (!(Test-Path "$dest/uplink-engine.rs") -or (Get-FileHash $entry).Hash -ne (Get-FileHash "$dest/uplink-engine.rs").Hash) {
+$entry=Join-Path $repo 'transport/windows/langate-engine.rs'
+if (!(Test-Path "$dest/langate-engine.rs") -or (Get-FileHash $entry).Hash -ne (Get-FileHash "$dest/langate-engine.rs").Hash) {
     Copy-Item -LiteralPath $entry -Destination $dest -Force
 }
 $env:CARGO_HOME=Join-Path $repo '.cache/cargo'
@@ -44,6 +44,6 @@ $env:PATH=(Join-Path $env:CARGO_HOME 'bin')+';'+$env:PATH
 $env:PROTOC=Join-Path $Cache 'protoc/bin/protoc.exe'
 $env:PROTOC_INCLUDE=Join-Path $Cache 'protoc/include'
 if (!(Test-Path $env:PROTOC)) { Expand-Archive -LiteralPath $tools -DestinationPath "$Cache/protoc" -Force }
-& cargo build --release --locked --manifest-path "$upstream/Cargo.toml" -p easytier --bin uplink-engine --no-default-features --features 'tun,management,ring-crypto,tcp-hole-punch,easytier-core/proxy-packet'
-if ($LASTEXITCODE) { throw 'Uplink network engine build failed' }
-Copy-Item -LiteralPath "$env:CARGO_TARGET_DIR/release/uplink-engine.exe" -Destination $Output -Force
+& cargo build --release --locked --manifest-path "$upstream/Cargo.toml" -p easytier --bin langate-engine --no-default-features --features 'tun,management,ring-crypto,tcp-hole-punch,easytier-core/proxy-packet'
+if ($LASTEXITCODE) { throw 'Langate network engine build failed' }
+Copy-Item -LiteralPath "$env:CARGO_TARGET_DIR/release/langate-engine.exe" -Destination $Output -Force

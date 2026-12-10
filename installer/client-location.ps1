@@ -1,5 +1,5 @@
-param([Parameter(Mandatory)][ValidateSet('Install','Remove')][string]$Action,
-      [Parameter(Mandatory)][ValidatePattern('^(Uplink|Uplink-QA-[a-z0-9]+)$')][string]$Product,
+﻿param([Parameter(Mandatory)][ValidateSet('Install','Remove')][string]$Action,
+      [Parameter(Mandatory)][ValidatePattern('^(Langate|Langate-QA-[a-z0-9]+)$')][string]$Product,
       [string]$Destination, [ValidatePattern('^[0-9A-F]{20}$')][string]$Tag)
 $ErrorActionPreference='Stop'
 $env:PSModulePath=Join-Path $PSHOME 'Modules'
@@ -12,11 +12,11 @@ trap {
 }
 $key="HKCU:\Software\$Product\Installer"
 $arp="HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$Product"
-$scheme=if ($Product -eq 'Uplink') {'uplink'} else {$Product}
+$scheme=if ($Product -eq 'Langate') {'langate'} else {$Product}
 $link=Join-Path ([Environment]::GetFolderPath('Programs')) "$Product.lnk"
 $protocol="HKCU:\Software\Classes\$scheme"
 $runKey="HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
-$files='uplink.exe','uplink-window.exe','uplinkctl.exe','package.id','Inter-LICENSE.txt'
+$files='langate.exe','langate-window.exe','langatectl.exe','package.id','Inter-LICENSE.txt'
 function Check-Directory([string]$Path) {
     $dir=[IO.DirectoryInfo]::new($Path)
     while ($dir) {
@@ -75,7 +75,7 @@ $state=Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
 $legacyPath=$arp.Replace('HKLM:','HKCU:')
 $legacyEntry=Get-ItemProperty -LiteralPath $legacyPath -ErrorAction SilentlyContinue
 $legacy=if ($legacyEntry.DisplayName -eq $Product -and $legacyEntry.Publisher -eq 'Uplink') {$legacyEntry.InstallLocation}
-$oldExe=if ($state.InstallLocation) {Join-Path $state.InstallLocation 'uplink.exe'}
+$oldExe=if ($state.InstallLocation) {Join-Path $state.InstallLocation 'langate.exe'}
 $hook=Get-Item -LiteralPath "$protocol\shell\open\command" -ErrorAction SilentlyContinue
 $command=if ($hook) {$hook.GetValue('')}
 $run=Get-Item -LiteralPath $runKey -ErrorAction SilentlyContinue
@@ -136,15 +136,15 @@ if ($custom) {
         }
     }
 }
-$exe=Join-Path $dir 'uplink.exe'
-$owned=@($oldExe,(Join-Path $source 'uplink.exe'))
+$exe=Join-Path $dir 'langate.exe'
+$owned=@($oldExe,(Join-Path $source 'langate.exe'))
 if ($legacy) {$owned+=Join-Path $legacy 'uplink.exe'}
-if ($autostart -match '^"([^"]+)\\uplink\.exe" --background$') {
+if ($autostart -match '^"([^"]+)\\langate\.exe" --background$') {
     $previous=$Matches[1]
     # Стандартной установке может не соответствовать запись HKCU о старом пакете.
     if ([IO.Path]::GetDirectoryName($previous) -eq (Join-Path $machine.PackageRoot 'packages') -and
         (Package-Marker $previous)) {
-        $owned+=Join-Path $previous 'uplink.exe'
+        $owned+=Join-Path $previous 'langate.exe'
     }
 }
 $moveStartup=$autostart -and $autostart -in @($owned | ForEach-Object {'"'+$_+'" --background'})
@@ -165,7 +165,7 @@ foreach ($item in @{PackageRoot=$root; InstallLocation=$dir}.GetEnumerator()) {
 }
 if (!$command -or $command -in @($owned | ForEach-Object {'"'+$_+'" "%1"'})) {
     New-Item -Path "$protocol\shell\open\command" -Force | Out-Null
-    Set-Item -LiteralPath $protocol -Value 'URL:Uplink Invitation'
+    Set-Item -LiteralPath $protocol -Value 'URL:Langate Invitation'
     New-ItemProperty -LiteralPath $protocol -Name 'URL Protocol' -Value '' -Force | Out-Null
     Set-Item -LiteralPath "$protocol\shell\open\command" -Value ('"'+$exe+'" "%1"')
 }

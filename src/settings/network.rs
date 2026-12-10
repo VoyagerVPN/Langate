@@ -389,7 +389,7 @@ fn join_with_password(
     progress(super::JoinStage::Access);
     super::join_log::operation("read_settings");
     if !options(path)?.enabled {
-        return Err(io::Error::other("Uplink is disabled"));
+        return Err(io::Error::other("Langate is disabled"));
     }
     let host = server.trim().to_ascii_lowercase();
     let prefs = read(path)?;

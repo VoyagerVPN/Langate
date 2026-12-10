@@ -170,7 +170,7 @@ export component VpsDialog inherits DialogFrame {
     if root.page=="confirm" && !root.upgrading:VerticalLayout {spacing:8px;
         Label {text:root.name;font-size:16px;font-weight:600;}
         Label {text:root.ip;color:#a7abb2;}
-        Label {text:@tr("Uplink will install the server, create the network and connect you as its owner.");wrap:word-wrap;}
+        Label {text:@tr("Langate will install the server, create the network and connect you as its owner.");wrap:word-wrap;}
     }
     if root.page=="confirm" && !root.upgrading:DialogButton {caption:(root.proxy?"✓  ":"")+@tr("Use a hosting provider’s HTTPS proxy");invoked=>{root.proxy=!root.proxy;root.checking=false;}}
     if root.page=="confirm" && !root.upgrading && root.proxy:VerticalLayout {spacing:6px;

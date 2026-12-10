@@ -181,7 +181,7 @@ fn request_with_diagnostics(
         .map_err(|err| {
             let code = err.code();
             join_log::number("curl_code", code.into());
-            let error = io::Error::new(io::ErrorKind::NotConnected, "Could not reach Uplink over HTTPS");
+            let error = io::Error::new(io::ErrorKind::NotConnected, "Could not reach Langate over HTTPS");
             if let Some((prefs, operation)) = background {
                 diagnostics::failure(prefs, operation, format_args!(" curl_code={code}"), &error);
             }
@@ -235,7 +235,7 @@ fn request_with_diagnostics(
                 reason.to_owned(),
             ))
         }
-        _ => Err(io::Error::other("Uplink API unavailable")),
+        _ => Err(io::Error::other("Langate API unavailable")),
     };
     if let (Some((prefs, operation)), Err(error)) = (background, &result) {
         diagnostics::failure(prefs, operation, format_args!(" http_status={status}"), error);
@@ -296,7 +296,7 @@ fn hex(value: &Value, length: usize) -> io::Result<String> {
         .as_str()
         .filter(|s| s.len() == length && s.bytes().all(|b| b.is_ascii_hexdigit()))
         .map(str::to_owned)
-        .ok_or_else(|| io::Error::other("Invalid Uplink identifier"))
+        .ok_or_else(|| io::Error::other("Invalid Langate identifier"))
 }
 
 pub fn password_invite(host: &str, name: &str, password: &str) -> io::Result<String> {
@@ -305,7 +305,7 @@ pub fn password_invite(host: &str, name: &str, password: &str) -> io::Result<Str
     }
     let response = post(host, "login", json!({"name":name,"password":password}))?;
     Ok(format!(
-        "uplink://{host}/invite/{}",
+        "langate://{host}/invite/{}",
         hex(&response["token"], 64)?
     ))
 }
@@ -313,7 +313,7 @@ pub fn password_invite(host: &str, name: &str, password: &str) -> io::Result<Str
 pub fn bootstrap(host: &str, token: &str, progress: &dyn Fn(crate::settings::JoinStage)) -> io::Result<Membership> {
     let info = post(host, "bootstrap", json!({"token":token}))?;
     if info["engine"] != "easytier" {
-        return Err(io::Error::other("Update the Uplink server to join this network."));
+        return Err(io::Error::other("Update the Langate server to join this network."));
     }
     progress(crate::settings::JoinStage::Device);
     join_log::operation("start_network_service");
@@ -332,7 +332,7 @@ fn interface(ip: &str) -> io::Result<Option<Value>> {
     use windows_sys::Win32::{Foundation::*, NetworkManagement::{IpHelper::*, Ndis::NET_LUID_LH}};
     use std::{ffi::CStr, ptr};
     if ip.is_empty() { return Ok(None); }
-    let alias: Vec<u16> = "Uplink".encode_utf16().chain(Some(0)).collect();
+    let alias: Vec<u16> = "Langate".encode_utf16().chain(Some(0)).collect();
     unsafe {
         let mut luid = NET_LUID_LH::default();
         if ConvertInterfaceAliasToLuid(alias.as_ptr(), &mut luid) != 0 { return Ok(None); }
@@ -531,7 +531,7 @@ impl Membership {
     pub fn share(&self) -> io::Result<String> {
         let response = post(&self.host, "share", json!({"session":self.session}))?;
         Ok(format!(
-            "uplink://{}/invite/{}",
+            "langate://{}/invite/{}",
             self.host,
             hex(&response["token"], 64)?
         ))
@@ -824,7 +824,7 @@ mod tests {
         let mut m: Membership = serde_json::from_value(json!({"host":"example.org","id":"1234",
             "session":"s","node":"me","name":"Friday","own_ip":"10.0.0.1"})).unwrap();
         for (kind, reason, expected) in [
-            (io::ErrorKind::NotConnected, "Could not reach Uplink over HTTPS", "unreachable"),
+            (io::ErrorKind::NotConnected, "Could not reach Langate over HTTPS", "unreachable"),
             (io::ErrorKind::PermissionDenied, "Invalid session", "denied"),
             (io::ErrorKind::NotFound, "Network deleted", "deleted"),
         ] {

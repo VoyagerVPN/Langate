@@ -1,4 +1,4 @@
-use uplink::tunnel_profile::Profile;
+use langate::tunnel_profile::Profile;
 
 #[test]
 fn the_service_accepts_only_member_profiles_with_a_private_virtual_ip() {
@@ -10,7 +10,7 @@ fn the_service_accepts_only_member_profiles_with_a_private_virtual_ip() {
         .unwrap()
         .config()
         .unwrap();
-    assert!(config.contains("dev_name = \"Uplink\""));
+    assert!(config.contains("dev_name = \"Langate\""));
     assert!(config.contains("ipv4 = \"10.7.9.2/24\""));
     grant["ip"] = "8.8.8.8".into();
     assert!(

@@ -31,7 +31,7 @@ pub fn apply(path: &Path, key: &str, action: Action<'_>) -> io::Result<SshReques
         Action::Request(target) | Action::RequestMember(target) => {
             if !live.ssh_key_requests {
                 return Err(io::Error::other(
-                    "Update this Uplink server to send SSH requests.",
+                    "Update this Langate server to send SSH requests.",
                 ));
             }
             let peer = live
@@ -57,7 +57,7 @@ pub fn apply(path: &Path, key: &str, action: Action<'_>) -> io::Result<SshReques
                 || reply.public_key.as_deref() != Some(&public_key)
             {
                 return Err(io::Error::other(
-                    "The Uplink server returned an unexpected SSH request.",
+                    "The Langate server returned an unexpected SSH request.",
                 ));
             }
             reply
@@ -91,7 +91,7 @@ pub fn approve(
     let live = membership(path, key)?;
     if live.server_revision.unwrap_or(0) < 4 {
         return Err(io::Error::other(
-            "Update this Uplink server to approve SSH requests.",
+            "Update this Langate server to approve SSH requests.",
         ));
     }
     let request = incoming(&live, id)?;
@@ -103,7 +103,7 @@ pub fn approve(
     let local: Ipv4Addr = live
         .own_ip
         .parse()
-        .map_err(|_| io::Error::other("The Uplink network is offline."))?;
+        .map_err(|_| io::Error::other("The Langate network is offline."))?;
     let spec = HostSpec {
         resume: false,
         local,
@@ -145,7 +145,7 @@ pub fn approve(
                 .is_some_and(|approved| same_listener(approved, &grant))
         {
             return Err(io::Error::other(
-                "The Uplink server returned an unexpected SSH request.",
+                "The Langate server returned an unexpected SSH request.",
             ));
         }
         let saved = store(path, key, latest.clone(), response)?;

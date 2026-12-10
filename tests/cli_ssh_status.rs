@@ -3,10 +3,10 @@ use std::{fs, os::windows::process::CommandExt, process::Command};
 
 fn status(ip: &str, prefs: Value) -> (i32, Value) {
     let profile = tempfile::tempdir().unwrap();
-    let dir = profile.path().join("Uplink");
+    let dir = profile.path().join("Langate");
     fs::create_dir(&dir).unwrap();
     fs::write(dir.join("prefs.json"), prefs.to_string()).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_uplinkctl"))
+    let output = Command::new(env!("CARGO_BIN_EXE_langatectl"))
         .creation_flags(0x08000000)
         .args(["ssh", "status", ip])
         .env("UPLINK_PREFS_DIR", profile.path())

@@ -47,7 +47,7 @@ fn redesign_reference_frames() {
             ("Базальт", 13, 186), ("Грай", 16, 0), ("Еловый", 14, 0)]
             .into_iter().map(|(nick, ip, ms)| Member {
                 nick: nick.into(), ip: format!("192.0.2.{ip}").into(), own: ip == 11, creator: ip == 11,
-                admin: ip == 12, ping: PingReading { bars: uplink::peers::signal_bars((ms > 0).then_some(ms)), ms: ms as i32 },
+                admin: ip == 12, ping: PingReading { bars: langate::peers::signal_bars((ms > 0).then_some(ms)), ms: ms as i32 },
                 ..Default::default()
             }).collect::<Vec<_>>()
     )));

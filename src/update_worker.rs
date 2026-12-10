@@ -4,7 +4,7 @@ use std::{
     sync::mpsc::{self, RecvTimeoutError, SyncSender},
     time::{Duration, Instant},
 };
-use uplink::{
+use langate::{
     control, settings,
     updates::{self, Failure, Phase, Status},
 };

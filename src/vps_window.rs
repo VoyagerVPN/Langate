@@ -1,7 +1,7 @@
 use crate::{NoticesUi, RoomWindow, ServerUpdateNotice, UpdateUi, VpsUi, apply_room_change, avatar};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::{collections::BTreeMap, path::Path};
-use uplink::{i18n, settings, transport::Availability, vps};
+use langate::{i18n, settings, transport::Availability, vps};
 
 pub fn observe_upgrade_sync(ui: &RoomWindow, rooms: &[settings::Room]) {
     let api = ui.global::<VpsUi>();

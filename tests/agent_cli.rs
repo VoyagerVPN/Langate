@@ -8,7 +8,7 @@ use std::{
 };
 
 fn run(profile: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_uplinkctl"))
+    Command::new(env!("CARGO_BIN_EXE_langatectl"))
         .args(args)
         .creation_flags(0x08000000)
         .env("CODEX_HOME", profile.join("codex"))
@@ -30,7 +30,7 @@ fn success(out: Output) -> Value {
 fn skill_is_opt_in_repeatable_and_preserves_local_edits() {
     let temp = tempfile::tempdir().unwrap();
     let profile = temp.path();
-    let file = profile.join("codex/skills/uplink/SKILL.md");
+    let file = profile.join("codex/skills/langate/SKILL.md");
     let status = success(run(profile, &["skill", "status"]));
     assert_eq!(status["data"]["installed"], false);
     assert!(!file.exists());
@@ -41,7 +41,7 @@ fn skill_is_opt_in_repeatable_and_preserves_local_edits() {
     let original = fs::read_to_string(&file).unwrap();
     assert_eq!(
         original.lines().take(2).collect::<Vec<_>>(),
-        ["---", "name: uplink"]
+        ["---", "name: langate"]
     );
     success(run(profile, &["skill", "install"]));
     fs::write(&file, "local edits").unwrap();
@@ -52,7 +52,7 @@ fn skill_is_opt_in_repeatable_and_preserves_local_edits() {
 #[test]
 fn finding_a_nick_preserves_all_candidates_and_the_active_network() {
     let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path().join("Uplink");
+    let dir = temp.path().join("Langate");
     fs::create_dir(&dir).unwrap();
     let room = |id: &str| format!("uplink://example.org/networks/{id}");
     let network = |id: &str| {
@@ -80,9 +80,9 @@ fn finding_a_nick_preserves_all_candidates_and_the_active_network() {
 #[test]
 fn joins_by_stdin_with_an_invitation_or_network_credentials_without_echoing_them() {
     let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path().join("Uplink");
+    let dir = temp.path().join("Langate");
     fs::create_dir(&dir).unwrap();
-    let url = "uplink://coop.example/rooms/coop";
+    let url = "langate://coop.example/rooms/coop";
     let secret = "sample secret ! $ &";
     fs::write(
         dir.join("prefs.json"),
@@ -91,7 +91,7 @@ fn joins_by_stdin_with_an_invitation_or_network_credentials_without_echoing_them
     .unwrap();
     let join = |payload: Value| {
         use std::process::Stdio;
-        let mut child = Command::new(env!("CARGO_BIN_EXE_uplinkctl"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_langatectl"))
             .creation_flags(0x08000000)
             .args(["join", "--stdin"])
             .env("UPLINK_PREFS_DIR", temp.path())

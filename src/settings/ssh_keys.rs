@@ -54,7 +54,7 @@ fn regular(path: &Path, directory: bool) -> io::Result<bool> {
             Ok(true)
         }
         Ok(_) => Err(io::Error::other(
-            "Unexpected redirected Uplink SSH directory or key.",
+            "Unexpected redirected Langate SSH directory or key.",
         )),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
@@ -174,7 +174,7 @@ fn key_command() -> io::Result<Command> {
         .unwrap_or_else(|| PathBuf::from(binary).join("System32/OpenSSH/ssh-keygen.exe"));
     if !binary.is_file() {
         return Err(io::Error::other(
-            "Install Windows OpenSSH Client to create Uplink SSH keys.",
+            "Install Windows OpenSSH Client to create Langate SSH keys.",
         ));
     }
     let mut command = Command::new(binary);
@@ -187,7 +187,7 @@ fn key_command() -> io::Result<Command> {
 fn public_key(path: &Path) -> io::Result<String> {
     let output = key_command()?.args(["-y", "-f"]).arg(path).output()?;
     if !output.status.success() {
-        return Err(io::Error::other("Could not read the Uplink SSH key."));
+        return Err(io::Error::other("Could not read the Langate SSH key."));
     }
     let line = std::str::from_utf8(&output.stdout).map_err(io::Error::other)?;
     let mut parts = line.split_ascii_whitespace();
@@ -233,11 +233,11 @@ fn ensure(root: &Path, file: &str) -> io::Result<String> {
             .tempdir_in(root)?;
         let identity = staged.path().join("identity");
         let key = key_command()?
-            .args(["-q", "-t", "ed25519", "-N", "", "-C", "Uplink", "-f"])
+            .args(["-q", "-t", "ed25519", "-N", "", "-C", "Langate", "-f"])
             .arg(&identity)
             .output()?;
         if !key.status.success() {
-            return Err(io::Error::other("Could not create an Uplink SSH key."));
+            return Err(io::Error::other("Could not create a Langate SSH key."));
         }
         restrict(&identity, false)?;
         match fs::hard_link(&identity, &destination) {
@@ -419,7 +419,7 @@ fn verify_port(own: Ipv4Addr, target: Ipv4Addr, port: u16) -> Result<(), ProbeEr
     socket.connect_timeout(&SocketAddrV4::new(target, port).into(), std::time::Duration::from_secs(3))
         .map_err(|error| ProbeError {
             reason: "port_unreachable", port_reachable: Some(false), ssh_verified: None,
-            error: io::Error::new(error.kind(), "The approved SSH port is unreachable. Check that Uplink is running on the other PC."),
+            error: io::Error::new(error.kind(), "The approved SSH port is unreachable. Check that Langate is running on the other PC."),
         })
 }
 

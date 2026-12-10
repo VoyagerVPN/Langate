@@ -1,6 +1,6 @@
 ﻿param(
     [Parameter(Mandatory)][string]$Setup,
-    [Parameter(Mandatory)][ValidatePattern('^Uplink-QA-[a-z0-9]+$')][string]$Product
+    [Parameter(Mandatory)][ValidatePattern('^Langate-QA-[a-z0-9]+$')][string]$Product
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
@@ -12,9 +12,9 @@ $protocol = "HKCU:\Software\Classes\$Product"
 $root = Join-Path $env:LOCALAPPDATA "Programs/$Product"
 if ((Test-Path $key) -or (Test-Path $protocol) -or (Test-Path $root)) {throw 'Test namespace already in use'}
 $work = New-Item -Type Directory -Path (Join-Path $repo ('.cache/nsis/modes-' + [Guid]::NewGuid().ToString('N')))
-$prior = Join-Path $work.FullName 'uplink.exe'
-$env:UPLINK_PREFS_DIR = $work.FullName
-$pref = New-Item -ItemType Directory -Path (Join-Path $work.FullName 'Uplink')
+$prior = Join-Path $work.FullName 'langate.exe'
+$env:LANGATE_PREFS_DIR = $work.FullName
+$pref = New-Item -ItemType Directory -Path (Join-Path $work.FullName 'Langate')
 [IO.File]::WriteAllText((Join-Path $pref.FullName 'prefs.json'),'{"language":"ru"}')
 
 Add-Type -TypeDefinition @"
@@ -27,7 +27,7 @@ public static class UplinkTestTray {
     static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
     public static bool Ready(uint pid) {
         IntPtr w=IntPtr.Zero;
-        while ((w=FindWindowEx(IntPtr.Zero,w,null,"Uplink Tray"))!=IntPtr.Zero) {
+        while ((w=FindWindowEx(IntPtr.Zero,w,null,"Langate Tray"))!=IntPtr.Zero) {
             uint found; GetWindowThreadProcessId(w,out found);
             if (found==pid) return true;
         }
@@ -62,11 +62,11 @@ function Assert-Mode([string]$label, [string]$title, [switch]$Apply,[switch]$Uni
             $child = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($process.Id) AND Name='setup-ui.exe'"
             if ($child) {
                 $window = Get-Process -Id $child.ProcessId
-                if ($window.MainWindowHandle -ne [IntPtr]::Zero -and $window.MainWindowTitle -ceq 'Установка Uplink') {break}
+                if ($window.MainWindowHandle -ne [IntPtr]::Zero -and $window.MainWindowTitle -ceq 'Установка Langate') {break}
             }
             Start-Sleep -Milliseconds 120
         } while (!$process.HasExited -and [DateTime]::UtcNow -lt $deadline)
-        if (!$window -or $window.MainWindowHandle -eq [IntPtr]::Zero -or $window.MainWindowTitle -cne 'Установка Uplink') {throw "Setup window missing: $label"}
+        if (!$window -or $window.MainWindowHandle -eq [IntPtr]::Zero -or $window.MainWindowTitle -cne 'Установка Langate') {throw "Setup window missing: $label"}
         $ui = [Windows.Automation.AutomationElement]::FromHandle($window.MainWindowHandle)
         $subtree = [Windows.Automation.TreeScope]::Descendants
         $all = [Windows.Automation.Condition]::TrueCondition
@@ -92,13 +92,13 @@ function Assert-Mode([string]$label, [string]$title, [switch]$Apply,[switch]$Uni
             }
             $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
             if ($Client) {
-                $null=Wait-Control $ui 'Закрыть Uplink?'
+                $null=Wait-Control $ui 'Закрыть Langate?'
                 Invoke-Control $ui 'Отмена'
                 if ($Client.HasExited) {throw 'Cancellation closed the client'}
                 Invoke-Control $ui $label
                 Invoke-Control $ui 'Закрыть и продолжить'
             }
-            $done=if ($Uninstall) {'Uplink удалён'} else {'Uplink готов'}
+            $done=if ($Uninstall) {'Langate удалён'} else {'Langate готов'}
             $null=Wait-Control $ui $done
             if ($Client -and !$Client.HasExited) {throw 'Tray is still running'}
             if ($ui.FindAll($subtree,$all) | Where-Object {$_.Current.Name -ceq 'Настроить транспорт'}) {throw 'Setup is offering network configuration'}
@@ -124,27 +124,27 @@ function Remove-QAClient {
 try {
     # Старый обработчик сохранился, но сам клиент уже удалён.
     New-Item -Path "$protocol\shell\open\command" -Force | Out-Null
-    Set-Item $protocol -Value 'URL:Uplink Invitation'
+    Set-Item $protocol -Value 'URL:Langate Invitation'
     Set-Item "$protocol\shell\open\command" -Value ('"'+$prior+'" "%1"')
-    Assert-Mode 'Установить' 'Установить Uplink' -Apply
-    $installed=Join-Path (Get-ItemPropertyValue $key InstallLocation) 'uplink.exe'
+    Assert-Mode 'Установить' 'Установить Langate' -Apply
+    $installed=Join-Path (Get-ItemPropertyValue $key InstallLocation) 'langate.exe'
     if (!(Test-Path -LiteralPath $installed)) {throw 'First install did not create the client'}
     Remove-QAClient
     New-Item -Path "$protocol\shell\open\command" -Force | Out-Null
-    Set-Item $protocol -Value 'URL:Uplink Invitation'
+    Set-Item $protocol -Value 'URL:Langate Invitation'
     Set-Item "$protocol\shell\open\command" -Value ('"'+$prior+'" "%1"')
 
     # PE с версией прежнего клиента, зарегистрированный способом install-user.ps1.
     $fixture = @"
 Unicode true
-Name Uplink
+Name Langate
 OutFile "$prior"
 RequestExecutionLevel user
 VIProductVersion "0.0.9.0"
-VIAddVersionKey "ProductName" "uplink"
-VIAddVersionKey "FileDescription" "Uplink QA"
+VIAddVersionKey "ProductName" "langate"
+VIAddVersionKey "FileDescription" "Langate QA"
 VIAddVersionKey "FileVersion" "0.0.9"
-VIAddVersionKey "LegalCopyright" "Uplink QA"
+VIAddVersionKey "LegalCopyright" "Langate QA"
 Section
 SectionEnd
 "@
@@ -152,16 +152,16 @@ SectionEnd
     [IO.File]::WriteAllText($source,$fixture.Replace('0.0.9','1.0.0'))
     & (Join-Path $repo '.cache/nsis/nsis-3.13/makensis.exe') /INPUTCHARSET UTF8 /V2 $source
     if ($LASTEXITCODE) {throw 'Downgrade fixture failed'}
-    Assert-Mode 'Откатить' 'Откатить Uplink'
+    Assert-Mode 'Откатить' 'Откатить Langate'
     [IO.File]::WriteAllText($source,$fixture)
     & (Join-Path $repo '.cache/nsis/nsis-3.13/makensis.exe') /INPUTCHARSET UTF8 /V2 $source
     if ($LASTEXITCODE) {throw 'Previous-version fixture failed'}
-    Assert-Mode 'Обновить' 'Обновить Uplink' -Apply
+    Assert-Mode 'Обновить' 'Обновить Langate' -Apply
     $dir=Get-ItemPropertyValue $key InstallLocation
-    if (!(Test-Path -LiteralPath (Join-Path $dir 'uplink.exe'))) {throw 'Client missing after update'}
+    if (!(Test-Path -LiteralPath (Join-Path $dir 'langate.exe'))) {throw 'Client missing after update'}
     # Версия для сравнения находится в EXE. Данные Windows о пакете могут устареть.
     Set-ItemProperty $key DisplayVersion '0.0.1'
-    Assert-Mode 'Переустановить' 'Переустановить Uplink' -Apply
+    Assert-Mode 'Переустановить' 'Переустановить Langate' -Apply
     if ((Get-ItemPropertyValue $key InstallLocation) -ne $dir) {throw 'Reinstall switched package'}
     $data=Join-Path ([Environment]::GetFolderPath('ApplicationData')) $Product
     if (Test-Path -LiteralPath $data) {throw 'Test data namespace in use'}
@@ -169,18 +169,18 @@ SectionEnd
     $prefs=Join-Path $data 'prefs.json'
     [IO.File]::WriteAllText($prefs,'{"rooms":["qa"]}')
     [IO.File]::WriteAllText((Join-Path $data 'prefs.lock'),'')
-    $client=Start-Process (Join-Path $dir 'uplink.exe') -ArgumentList '--background' -WindowStyle Hidden -PassThru
+    $client=Start-Process (Join-Path $dir 'langate.exe') -ArgumentList '--background' -WindowStyle Hidden -PassThru
     try {
         $deadline=[DateTime]::UtcNow.AddSeconds(15)
         while (![UplinkTestTray]::Ready($client.Id)) {
             if ($client.HasExited -or [DateTime]::UtcNow -gt $deadline) {throw 'Test tray did not start'}
             Start-Sleep -Milliseconds 100
         }
-        Assert-Mode 'Удалить' 'Удалить Uplink?' -Uninstall -Apply -Client $client
+        Assert-Mode 'Удалить' 'Удалить Langate?' -Uninstall -Apply -Client $client
     } finally {if (!$client.HasExited) {$client.Kill();$client.WaitForExit()}}
     if ([IO.File]::ReadAllText($prefs) -cne '{"rooms":["qa"]}' -or (Test-Path (Join-Path $data 'prefs.lock'))) {throw 'Default removal changed saved networks or retained runtime files'}
-    Assert-Mode 'Установить' 'Установить Uplink' -Apply
-    Assert-Mode 'Удалить' 'Удалить Uplink?' -Uninstall -Apply -Purge
+    Assert-Mode 'Установить' 'Установить Langate' -Apply
+    Assert-Mode 'Удалить' 'Удалить Langate?' -Uninstall -Apply -Purge
     if (Test-Path $data) {throw 'Profile survived full uninstall'}
 } finally {
     Remove-QAClient

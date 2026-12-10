@@ -13,13 +13,13 @@ mod tests {
 
     #[test]
     fn vps_check_requires_one_ipv4_address_and_valid_ssh_credentials() {
-        assert!(uplink::vps::Target::parse(&["192.0.2.10", "22", "ubuntu"]).is_ok());
+        assert!(langate::vps::Target::parse(&["192.0.2.10", "22", "ubuntu"]).is_ok());
         for (host, port, user) in [
             ("192.0.2.10/24", "22", "ubuntu"),
             ("192.0.2.10", "0", "ubuntu"),
             ("192.0.2.10", "22", "-oProxyCommand"),
         ] {
-            assert!(uplink::vps::Target::parse(&[host, port, user]).is_err());
+            assert!(langate::vps::Target::parse(&[host, port, user]).is_err());
         }
     }
 }
@@ -31,9 +31,9 @@ use std::{
     io, thread,
     time::{Duration, Instant},
 };
-use uplink::{changed, control, invite, peers, settings};
+use langate::{changed, control, invite, peers, settings};
 
-const USAGE: &str = "uplinkctl — Uplink for Windows
+const USAGE: &str = "langatectl — Langate for Windows
 
 Agent skill   skill show | skill status|install [--skills-dir ABSOLUTE_PATH]
 Networks      status | rooms | select ROOM | members | member find NICK
@@ -42,10 +42,10 @@ Networks      status | rooms | select ROOM | members | member find NICK
 Management    nick NAME | rename-room NAME | network rename ROOM NAME
               member rename ROOM MEMBER NAME | member role ROOM MEMBER admin|member
               member remove ROOM MEMBER | network info ROOM | network invites ROOM link|qr on|off
-              owner transfer  (opens Uplink for the owner)
+              owner transfer  (opens Langate for the owner)
 SSH           ssh status IPV4 | ssh check ROOM MEMBER | ssh request ROOM MEMBER
               ssh requests | ssh cancel|reject|revoke ROOM REQUEST_ID
-              ssh review  (opens Uplink for the recipient)
+              ssh review  (opens Langate for the recipient)
 Preferences   language CODE | setting autostart|autoconnect|autoupdate on|off
               power on|off | tray green|ping|system | show | hide
 Maintenance   update status|check|download|install | vps create|upgrade (JSON on stdin)
@@ -53,11 +53,11 @@ Maintenance   update status|check|download|install | vps create|upgrade (JSON on
 Development   demo-health ok|warning|critical
 
 ROOM and MEMBER are identifiers returned by member find. Use rooms to check the selected network.
-If you are using an agent, offer to install the bundled skill with uplinkctl skill install.";
+If you are using an agent, offer to install the bundled skill with langatectl skill install.";
 
 fn validate(args: &[&str]) -> io::Result<()> {
     match args {
-        ["language", code] if uplink::i18n::supports(code) => Ok(()),
+        ["language", code] if langate::i18n::supports(code) => Ok(()),
         ["status" | "rooms" | "members" | "invite" | "leave" | "show" | "hide"]
         | ["update", "status" | "check" | "download" | "install"]
         | ["power", "on" | "off"]
@@ -91,7 +91,7 @@ fn change_window(show: bool) -> io::Result<()> {
     let state = window_state()?;
     if show {
         if state == "stopped" {
-            std::process::Command::new(std::env::current_exe()?.with_file_name("uplink.exe"))
+            std::process::Command::new(std::env::current_exe()?.with_file_name("langate.exe"))
                 .spawn()?;
         } else {
             control::send(control::SHOW)?;
@@ -139,18 +139,18 @@ fn execute(args: &[&str]) -> io::Result<Value> {
     if args == ["vps", "create"] {
         use std::io::Read;
         let config = serde_json::from_reader(io::stdin().lock().take(32768))?;
-        let network = uplink::vps::create(config, &settings::path()?, false, |_| {})?;
+        let network = langate::vps::create(config, &settings::path()?, false, |_| {})?;
         return Ok(json!({"ok":true,"invitation":network.invitation}));
     }
     if args == ["vps", "upgrade"] {
         use std::io::Read;
         let request = serde_json::from_reader(io::stdin().lock().take(32768))?;
-        let report = uplink::vps::upgrade(request, &settings::path()?, |_| {})?;
+        let report = langate::vps::upgrade(request, &settings::path()?, |_| {})?;
         let ok = matches!(report.result.as_str(), "updated" | "current");
         return Ok(json!({"ok":ok,"result":report.result,"message":report.detail,"log_file":report.log_file}));
     }
     if let ["vps", "check", target @ ..] = args {
-        let checks = uplink::vps::Target::parse(target)?.check()?;
+        let checks = langate::vps::Target::parse(target)?.check()?;
         return Ok(json!({"ok":true,"source":"ssh","data":checks}));
     }
     validate(args)?;
@@ -158,10 +158,10 @@ fn execute(args: &[&str]) -> io::Result<Value> {
     match args {
         ["update", action] => {
             if control::tray_window().is_null() {
-                return Err(io::Error::other("Uplink is not running"));
+                return Err(io::Error::other("Langate is not running"));
             }
             if *action == "status" {
-                return Ok(serde_json::to_value(uplink::updates::Status::load(&path)?)?);
+                return Ok(serde_json::to_value(langate::updates::Status::load(&path)?)?);
             }
             let cmd = match *action {
                 "check" => control::UPDATE_CHECK,
@@ -276,7 +276,7 @@ fn execute(args: &[&str]) -> io::Result<Value> {
         _ => {
             json!({"window":window_state()?,"nick":nick,"room":active.map(|r| &r.name),
                     "language":settings::language(&path)?, "power":options.enabled, "health":if options.enabled { options.health.as_str() } else { "off" },
-                    "autoconnect":options.autoconnect,"autostart":uplink::startup::enabled()?,"autoupdate":options.autoupdate,
+                    "autoconnect":options.autoconnect,"autostart":langate::startup::enabled()?,"autoupdate":options.autoupdate,
                     "ip":active.filter(|_|connected).map(|r|&r.own_ip),"server_ping_ms":active.filter(|_|connected).map(|r|r.server_ms),"tray_icon":settings::tray_mode(&path)?})
         }
     };
@@ -313,7 +313,7 @@ fn main() {
             };
             eprintln!(
                 "{}",
-                json!({"ok":false,"code":code,"message":uplink::i18n::message(&uplink::i18n::current(), &e.to_string())})
+                json!({"ok":false,"code":code,"message":langate::i18n::message(&langate::i18n::current(), &e.to_string())})
             );
             std::process::exit(exit);
         }

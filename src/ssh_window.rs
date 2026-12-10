@@ -1,7 +1,7 @@
 use super::*;
 use slint::Model;
 use std::{cell::RefCell, collections::HashSet, path::PathBuf};
-use uplink::{settings::ssh_requests, transport::SshRequest};
+use langate::{settings::ssh_requests, transport::SshRequest};
 
 fn key(room: &settings::Room, request: &SshRequest) -> String {
     format!("{}#{}", room.url, request.id)
@@ -195,7 +195,7 @@ pub(super) fn bind(ui: &RoomWindow, path: &Rc<PathBuf>) {
                 ssh.set_working(false);
                 match result {
                     Ok(rooms) => { let _ = changed::notify(); apply_rooms(&ui, rooms); }
-                    Err(error) => ssh.set_error(uplink::i18n::error_message(
+                    Err(error) => ssh.set_error(langate::i18n::error_message(
                         ui.get_language_code().as_str(), &error.to_string()
                     ).into()),
                 }
@@ -242,7 +242,7 @@ fn run_action(ui: &RoomWindow, prefs: &Path, network: String, action: String, ta
                     }
                     apply_rooms(&ui, rooms);
                 }
-                Err(e) if action == "reject" => ssh.set_error(uplink::i18n::error_message(
+                Err(e) if action == "reject" => ssh.set_error(langate::i18n::error_message(
                     ui.get_language_code().as_str(), &e.to_string()
                 ).into()),
                 Err(e) => show_error(&ui, e),

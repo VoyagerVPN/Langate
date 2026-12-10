@@ -11,7 +11,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub static CHILD_PID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub fn executable() -> io::Result<PathBuf> {
-    Ok(std::env::current_exe()?.with_file_name("uplink-window.exe"))
+    Ok(std::env::current_exe()?.with_file_name("langate-window.exe"))
 }
 
 pub struct WindowProcess {
@@ -154,7 +154,7 @@ struct WindowSearch {
 
 pub fn visible_window(pid: u32) -> Option<HWND> {
     process_window(pid, |title| {
-        title.iter().copied().eq("Uplink".encode_utf16())
+        title.iter().copied().eq("Langate".encode_utf16())
     })
 }
 

@@ -7,7 +7,7 @@ use windows_sys::Win32::{
     System::Services::*,
 };
 
-pub const NAME: &str = "UplinkNetwork";
+pub const NAME: &str = "LangateNetwork";
 pub const RESTORE_SSH: u32 = 128;
 
 pub fn request_ssh_restore() -> io::Result<()> {
@@ -36,14 +36,16 @@ pub fn product() -> io::Result<String> {
     let package = exe.with_file_name("package.id");
     let marker = match std::fs::read_to_string(package) {
         Ok(marker) => marker,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok("Uplink".into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok("Langate".into()),
         Err(e) => return Err(e),
     };
     let (product, _) = marker.split_once('|').ok_or(io::ErrorKind::InvalidData)?;
-    if product == "Uplink" {
-        return Ok("Uplink".into());
+    if matches!(product, "Langate" | "Uplink") {
+        return Ok(product.to_owned());
     }
-    if let Some(suffix) = product.strip_prefix("Uplink-QA-")
+    if let Some(suffix) = product
+        .strip_prefix("Langate-QA-")
+        .or_else(|| product.strip_prefix("Uplink-QA-"))
         && !suffix.is_empty()
         && suffix
             .bytes()

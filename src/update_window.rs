@@ -1,7 +1,7 @@
 use super::{RoomWindow, UpdateFailure, UpdatePhase, UpdateUi, update_notes};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{io, os::windows::io::AsRawHandle, path::Path};
-use uplink::{
+use langate::{
     changed, control, settings,
     updates::{Failure, Phase, Status, installed_notes},
 };

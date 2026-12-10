@@ -20,7 +20,7 @@ fn cursor_in_window(window: &slint::Window) -> Option<(f32, f32)> {
 
 fn problem(ui: &RoomWindow, e: io::Error) {
     ui.global::<NetworkUi>()
-        .set_error(uplink::i18n::error_message(&ui.get_language_code(), &e.to_string()).into());
+        .set_error(langate::i18n::error_message(&ui.get_language_code(), &e.to_string()).into());
 }
 
 fn avatar_editor_available(ui: &RoomWindow) -> bool {
