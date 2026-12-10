@@ -31,7 +31,7 @@ For scripts or agent use, run `uplinkctl vps upgrade` with a JSON request on sta
 }
 ```
 
-The CLI returns JSON with the outcome and the log path. An updated or current instance returns exit code 0. A failed or rolled-back update returns a nonzero code. The update targets the server revision bundled with the app. Uplink 0.3.0 bundles server v3 and updates instances on EasyTier 2.7.1. The network menu shows the reported server version. Owners get an update notice when a newer bundled revision is available. The app keeps using features supported by the connected server and rejects downgrades.
+The CLI returns JSON with the outcome and the log path. An updated or current instance returns exit code 0. A failed or rolled-back update returns a nonzero code. The update targets the server revision bundled with the app. Uplink 0.3.9 bundles server v5 and updates instances on EasyTier 2.7.1. The network menu shows the reported server version. Owners get an update notice when a newer bundled revision is available. The app keeps using features supported by the connected server and rejects downgrades.
 
 ## Maintain server versions
 

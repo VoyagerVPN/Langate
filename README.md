@@ -1,76 +1,95 @@
 # <img src="assets/icon/uplink.png" width="32" alt=""> Uplink
 
-**A private LAN for you and your friends, wherever you play.**
+[![Latest Release](https://img.shields.io/github/v/release/VoyagerVPN/Uplink)](https://github.com/VoyagerVPN/Uplink/releases/latest)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+[![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D6.svg)](https://github.com/VoyagerVPN/Uplink/releases/latest)
+[![AI Summary: llms.txt](https://img.shields.io/badge/AI%20Summary-llms.txt-4B5563.svg)](llms.txt)
 
-Run Uplink on Windows and host the network on your own VPS. Send an invitation, open your game, and find each other on the LAN or connect using the virtual IP shown in Uplink. One Windows adapter can connect to several networks at once, even when they live on different servers.
+**A private LAN for you and your friends, hosted on your own VPS.**
 
-[Download for Windows](https://github.com/VoyagerVPN/Uplink/releases/latest) · [Server guide](server/README.md) · [Русский](README.ru.md)
+Run Uplink on Windows x64 to play LAN games, connect to friends' PCs directly, or manage peer SSH — without third-party cloud accounts or a custom domain. One Windows adapter connects to several networks at once, even across different servers.
 
-<img src="assets/readme/network.png" width="388" alt="Uplink showing several saved networks and the members, ping, and virtual IP addresses of the selected network">
+[Download for Windows](https://github.com/VoyagerVPN/Uplink/releases/latest) · [Server guide](server/README.md) · [CLI reference](docs/cli.md) · [llms.txt](llms.txt) · [Русский](README.ru.md)
+
+<img src="assets/readme/network.png" width="388" alt="Uplink showing saved networks with members, ping, and virtual IP addresses">
+
+## How Uplink compares
+
+| Capability | Uplink | Radmin VPN | Hamachi | ZeroTier | Tailscale |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| Server and traffic under your control | ✅ Your VPS | ❌ Vendor cloud | ❌ Vendor cloud | 🟡 Cloud control plane | 🟡 Cloud control plane |
+| No third-party account or registration | ✅ Yes | ✅ Yes | ❌ No | ❌ No | ❌ No |
+| Automated VPS setup from the client | ✅ Over SSH | ❌ No | ❌ No | ❌ No | ❌ No |
+| Multiple networks at once on Windows | ✅ Single adapter | 🟡 Limited | 🟡 Network limits | ✅ Yes | ❌ Single tailnet |
+| Game LAN discovery | ✅ Yes | ✅ Yes | ✅ Yes | ✅ Yes | 🟡 Limited |
+| Managed peer SSH & AI-agent CLI | ✅ Built in | ❌ No | ❌ No | ❌ No | 🟡 Different model |
+| Client platforms | 🟡 Windows x64 | 🟡 Windows | ✅ Win / Mac / Linux | ✅ Cross-platform | ✅ Cross-platform |
 
 ## Join a friend
 
-1. Install Uplink on Windows x64, then open it from your regular Windows account.
-2. Click **+**, paste an invitation, and join. If your friend gave you a password, enter the server address, network name, and password instead.
-3. Open your game. Use its LAN list if it supports discovery, or copy your friend's IP from Uplink for a direct connection.
+1. Install Uplink on Windows x64 and open it under your regular Windows account.
+2. Click **+**, paste an invitation (or enter the server address, network name, and password), and join.
+3. Open your game and use its LAN browser, or copy your friend's virtual IP from Uplink for a direct connection.
 
-Your saved networks are on the left. Select one to see its members, ping, and IP addresses. Closing the window leaves Uplink in the tray.
+Saved networks appear on the left with each member's ping and virtual IP. Closing the window leaves Uplink running in the tray.
 
 ## Host your own network
 
-Open **+ → Create a network on my VPS**. Give the network a name and enter the SSH access details from your hosting provider. Uplink sets up the server and gives you an invitation to share.
+Open **+ → Create a network on my VPS**, choose a network name, and enter the SSH details from your hosting provider. Uplink configures the server and returns an invitation to share.
 
-Use an x64 VPS with Debian 12 or Ubuntu 24.04 and administrator access over SSH. The [server guide](server/README.md) covers ports and hosting providers with an HTTPS proxy.
+You need an x86-64 VPS running Debian 12 or Ubuntu 24.04 with SSH administrator access (`root` or passwordless `sudo`). No custom domain is required. See the [server guide](server/README.md) for ports, NAT forwarding, and provider HTTPS proxies.
+
+<img src="assets/readme/vps-setup.png" width="340" alt="Uplink VPS access dialog for creating a self-hosted network">
 
 ## Update your server
 
-In Uplink 0.3.0, open your network's **⋮ → Update server** as its owner. Enter the VPS SSH details and confirm. All networks on that VPS briefly disconnect while Uplink backs up their data, installs the server update, and checks the services. If the check fails, Uplink restores the previous version and tells you what happened.
+As the network owner, open **⋮ → Update server** and confirm your VPS SSH details. Uplink backs up all networks on that server, installs the update, verifies the services, and rolls back automatically if a check fails.
 
-The network menu shows the server version. Owners also see **Server update** in the notification bell when their VPS has an update available. Use **Copy update log** if you need help with the result.
+## CLI and AI agents
 
-## Check peer SSH from the CLI
-
-After installing Uplink, open a new Windows terminal and run `uplinkctl --help` from any folder. The installer adds the command to your user PATH.
-
-`uplinkctl members` lists the selected network's participants. Pass a member's IPv4 address to check SSH access granted to this PC:
-
-```powershell
-uplinkctl ssh status 10.117.63.3
-```
-
-In the JSON response, `data.online` reflects Uplink's latest local membership snapshot and `grant_state` describes the outgoing request. With a valid grant, the CLI checks TCP on the approved port and verifies a short SSH login using the pinned host key and certificate. Agents should require `data.ssh_verified == true` before reporting SSH as available.
-
-For example, `reason: "port_unreachable"` returns `port_reachable: false` and `ssh_verified: null` because the TCP check failed. A null probe result means no measurement. A completed diagnosis returns exit code 0 and JSON on stdout for any outcome. Invalid arguments return 2. A missing network or an operational error returns 1. Errors are JSON on stderr.
-
-## Use Uplink with an agent
-
-You can ask an agent to find a friend's game or get a folder to a friend's PC by nickname. The Uplink skill helps it identify the peer and their virtual IP on your private LAN, even when your request does not mention Uplink. Native file delivery is planned for 0.4.0. The installed CLI's help lists the operations available in your version.
-
-The Windows package embeds the English [agent skill](skills/uplink/SKILL.md) in `uplinkctl.exe`. The CLI uses the installed client's profile. The skill requires no MCP endpoint or additional service.
-
-In a new PowerShell window:
+`uplinkctl` is added to your user `PATH` during installation and includes an embedded skill so an AI agent can find friends by nickname, join networks, or verify peer SSH access. Incoming SSH approvals and ownership transfers still open Uplink for explicit human confirmation.
 
 ```powershell
 uplinkctl --help
-uplinkctl skill show
-uplinkctl skill status
+uplinkctl skill install
 ```
 
-Run `uplinkctl skill install` to opt in. By default this writes `skills/uplink/SKILL.md` under the active Codex home, or `~/.codex` when `CODEX_HOME` is unset. To use another agent's skill directory, pass `--skills-dir ABSOLUTE_PATH` to `skill install` or `skill status`. Installation is repeatable and preserves an existing edited skill. If the running agent caches skill discovery, open a new session. Until the default skill is present, successful CLI responses include an optional `agent_skill` hint.
+See the [CLI reference](docs/cli.md) and the [agent skill](skills/uplink/SKILL.md) for commands, JSON contracts, and workflows.
 
-To find a recipient, run `member find Elder`. Show the matching nickname, network and IP to the user before acting. Commands such as `ssh check ROOM MEMBER` use the returned identifiers. For network access, `join --stdin` accepts one UTF-8 JSON object with either an `invite` string or the strings `server`, `login` (the network name) and `password`. Use the joining person's local client and pass secrets through private input. Verify the selected network with `rooms`.
+<img src="assets/readme/ssh-approval.png" width="340" alt="Uplink incoming SSH access request dialog requiring user approval">
 
-The CLI can request, inspect, cancel, reject and revoke SSH access. `ssh review` opens Uplink for the recipient to approve a request. `owner transfer` opens Uplink for the current owner to complete the transfer. Both return `user_action_required`. Explicit assignment of the `admin` or `member` role requires server revision 5. The installed skill lists the workflows and the boundaries of file delivery.
+## FAQ
+
+**Do I need a domain name or SSL certificate?**
+No. Uplink connects directly using your VPS IP address or your hosting provider's HTTPS proxy hostname.
+
+**Does it work if my VPS is behind NAT or a provider HTTPS proxy?**
+Yes. Setup supports provider HTTPS proxies and a forwarded external UDP port; see the [server guide](server/README.md).
+
+**Why use Uplink instead of Radmin VPN or Hamachi?**
+Your network runs on your own VPS instead of vendor servers, friends join without registering an account, and one Windows adapter stays connected to multiple networks at once.
+
+**Is there a Linux or macOS desktop client?**
+No. The desktop client supports Windows x64 only; Linux is used for the self-hosted VPS.
+
+**Can I send files through Uplink?**
+Native file delivery is planned for `0.4.0`. Today, Uplink (and `uplinkctl`) resolves a peer's virtual IP for any file-sharing tool you already use.
 
 ## Build from source
 
-On Windows x64, install Visual Studio Build Tools with MSVC and the Windows SDK. From the project directory, run:
+<details>
+<summary>Windows x64 build instructions (Visual Studio Build Tools + Windows SDK)</summary>
 
 ```powershell
 .\dev.ps1 test
 .\installer\build.ps1
 ```
 
-The package is at `.cache/packages/Uplink-Setup.exe`. See the [release process](release/README.md) and the [project checklist](UX-CHECKLIST.md) if you're contributing.
+The installer is output to `.cache/packages/Uplink-Setup.exe`. See [release/README.md](release/README.md) and [UX-CHECKLIST.md](UX-CHECKLIST.md) for contributor guidelines.
 
+</details>
+
+## License & Credits
+
+Licensed under [GPL-3.0](LICENSE). See also [llms.txt](llms.txt) for AI-readable project metadata.
 The UI uses [Slint](https://slint.dev/terms-and-conditions) and [Inter](assets/fonts/Inter-LICENSE.txt).
