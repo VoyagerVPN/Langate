@@ -17,14 +17,18 @@ try {
     if ($LASTEXITCODE) {throw 'Installer build failed.'}
     $setup = (Resolve-Path .cache/packages/Langate-Setup.exe).Path
     $manifest = Join-Path (Split-Path $setup) 'langate-release.json'
-    & ./release/sign.ps1 -Setup $setup -Client .cache/target/perf/langate.exe -Version $Version -Notes $notes -Output $manifest
+    & ./release/sign.ps1 -Setup $setup -Client .cache/target/perf/langate.exe -Version $Version -Notes $notes -Output $manifest -Product 'VoyagerVPN/Langate'
+    $legacySetup = Join-Path (Split-Path $setup) 'Uplink-Setup.exe'
+    [IO.File]::Copy($setup, $legacySetup, $true)
+    $legacyManifest = Join-Path (Split-Path $setup) 'uplink-release.json'
+    & ./release/sign.ps1 -Setup $legacySetup -Client .cache/target/perf/langate.exe -Version $Version -Notes $notes -Output $legacyManifest -Product 'VoyagerVPN/Uplink'
     $env:CARGO_HOME=Join-Path $PWD '.cache/cargo'
     $env:CARGO_TARGET_DIR=Join-Path $PWD '.cache/target'
     if (Test-Path .cache/rustup) {$env:RUSTUP_HOME=Join-Path $PWD '.cache/rustup'}
     $env:PATH=(Join-Path $env:CARGO_HOME 'bin')+';'+$env:PATH
     cargo test --locked --lib publisher_manifest_matches_built_windows_package -- --ignored
     if ($LASTEXITCODE) {throw 'Signed release verification failed.'}
-    gh release create "v$Version" $setup $manifest --repo $repo --draft --target $sha --title "Langate $Version" --notes-file $notes
+    gh release create "v$Version" $setup $manifest $legacySetup $legacyManifest --repo $repo --draft --target $sha --title "Langate $Version" --notes-file $notes
     if ($LASTEXITCODE) {throw 'Could not create the GitHub release draft.'}
-    Get-FileHash -LiteralPath $setup,$manifest | Format-Table -AutoSize
+    Get-FileHash -LiteralPath $setup,$manifest,$legacySetup,$legacyManifest | Format-Table -AutoSize
 } finally {Pop-Location}

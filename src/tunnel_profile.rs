@@ -104,19 +104,28 @@ pub fn save(profile: &Profile) -> io::Result<()> {
     })
 }
 
-pub fn remove(id: &str) -> io::Result<()> {
+fn remove_from(subkey: &str, id: &str) -> io::Result<()> {
     let code = unsafe {
         RegDeleteKeyValueW(
             HKEY_CURRENT_USER,
-            wide(&subkey()?).as_ptr(),
+            wide(subkey).as_ptr(),
             wide(id).as_ptr(),
         )
     };
-    if code == ERROR_FILE_NOT_FOUND {
+    if matches!(code, 0 | ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND) {
         Ok(())
     } else {
         check(code)
     }
+}
+
+pub fn remove(id: &str) -> io::Result<()> {
+    let product = crate::service_control::product()?;
+    remove_from(&format!("Software\\{product}\\Networks"), id)?;
+    if product == "Langate" {
+        remove_from("Software\\Uplink\\Networks", id)?;
+    }
+    Ok(())
 }
 
 struct Key(HKEY);
@@ -128,10 +137,65 @@ impl Drop for Key {
     }
 }
 
+fn load_subkey(profiles: &mut BTreeMap<String, Profile>, sid: &str, subkey: &str) -> io::Result<()> {
+    let mut raw = ptr::null_mut();
+    let code = unsafe {
+        RegOpenKeyExW(
+            HKEY_USERS,
+            wide(&format!("{sid}\\{subkey}")).as_ptr(),
+            0,
+            KEY_QUERY_VALUE,
+            &mut raw,
+        )
+    };
+    if matches!(
+        code,
+        ERROR_FILE_NOT_FOUND | ERROR_ACCESS_DENIED | ERROR_KEY_DELETED
+    ) {
+        return Ok(());
+    }
+    check(code)?;
+    let key = Key(raw);
+    for index in 0..128 {
+        let mut name = [0u16; 64];
+        let mut data = [0u8; 1024];
+        let (mut n, mut size, mut ty) = (name.len() as u32, data.len() as u32, 0);
+        let code = unsafe {
+            RegEnumValueW(
+                key.0,
+                index,
+                name.as_mut_ptr(),
+                &mut n,
+                ptr::null(),
+                &mut ty,
+                data.as_mut_ptr(),
+                &mut size,
+            )
+        };
+        if code == ERROR_NO_MORE_ITEMS || code == ERROR_KEY_DELETED {
+            break;
+        }
+        if code != 0 || ty != REG_BINARY {
+            continue;
+        }
+        let Ok(profile) = serde_json::from_slice::<Profile>(&data[..size as usize]) else {
+            continue;
+        };
+        if profile.id != String::from_utf16_lossy(&name[..n as usize]) {
+            continue;
+        }
+        if profile.config().is_ok() {
+            profiles.entry(profile.id.clone()).or_insert(profile);
+        }
+    }
+    Ok(())
+}
+
 // Служба читает только значения фиксированного размера и формирует конфигурацию сама.
 pub fn loaded() -> io::Result<BTreeMap<String, Profile>> {
     let mut profiles = BTreeMap::new();
-    let subkey = subkey()?;
+    let product = crate::service_control::product()?;
+    let primary = format!("Software\\{product}\\Networks");
     for i in 0..256 {
         let mut sid = [0u16; 256];
         let mut n = sid.len() as u32;
@@ -155,55 +219,9 @@ pub fn loaded() -> io::Result<BTreeMap<String, Profile>> {
         if !sid.starts_with("S-1-") || !sid[2..].bytes().all(|b| b.is_ascii_digit() || b == b'-') {
             continue;
         }
-        let mut raw = ptr::null_mut();
-        let code = unsafe {
-            RegOpenKeyExW(
-                HKEY_USERS,
-                wide(&format!("{sid}\\{subkey}")).as_ptr(),
-                0,
-                KEY_QUERY_VALUE,
-                &mut raw,
-            )
-        };
-        if matches!(
-            code,
-            ERROR_FILE_NOT_FOUND | ERROR_ACCESS_DENIED | ERROR_KEY_DELETED
-        ) {
-            continue;
-        }
-        check(code)?;
-        let key = Key(raw);
-        for index in 0..128 {
-            let mut name = [0u16; 64];
-            let mut data = [0u8; 1024];
-            let (mut n, mut size, mut ty) = (name.len() as u32, data.len() as u32, 0);
-            let code = unsafe {
-                RegEnumValueW(
-                    key.0,
-                    index,
-                    name.as_mut_ptr(),
-                    &mut n,
-                    ptr::null(),
-                    &mut ty,
-                    data.as_mut_ptr(),
-                    &mut size,
-                )
-            };
-            if code == ERROR_NO_MORE_ITEMS || code == ERROR_KEY_DELETED {
-                break;
-            }
-            if code != 0 || ty != REG_BINARY {
-                continue;
-            }
-            let Ok(profile) = serde_json::from_slice::<Profile>(&data[..size as usize]) else {
-                continue;
-            };
-            if profile.id != String::from_utf16_lossy(&name[..n as usize]) {
-                continue;
-            }
-            if profile.config().is_ok() {
-                profiles.entry(profile.id.clone()).or_insert(profile);
-            }
+        load_subkey(&mut profiles, &sid, &primary)?;
+        if product == "Langate" {
+            load_subkey(&mut profiles, &sid, "Software\\Uplink\\Networks")?;
         }
     }
     Ok(profiles)

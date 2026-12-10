@@ -1,4 +1,12 @@
-param([string]$Setup, [string]$Client, [string]$Version, [string]$Notes, [string]$Output, [switch]$Initialize)
+param(
+    [string]$Setup,
+    [string]$Client,
+    [string]$Version,
+    [string]$Notes,
+    [string]$Output,
+    [ValidateSet('VoyagerVPN/Langate','VoyagerVPN/Uplink')][string]$Product = 'VoyagerVPN/Langate',
+    [switch]$Initialize
+)
 $ErrorActionPreference = 'Stop'
 $name = 'VoyagerVPN.Uplink.Release.v1'
 $provider = [Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider
@@ -32,7 +40,7 @@ try {
             }
         }
     }
-    $manifest = [ordered]@{product='VoyagerVPN/Langate'; version=$Version; size=(Get-Item -LiteralPath $Setup).Length;
+    $manifest = [ordered]@{product=$Product; version=$Version; size=(Get-Item -LiteralPath $Setup).Length;
         sha256=(Get-FileHash -LiteralPath $Setup).Hash.ToLowerInvariant(); client_sha256=(Get-FileHash -LiteralPath $Client).Hash.ToLowerInvariant();
         server_revision=$revision;
         notes=[IO.File]::ReadAllText((Resolve-Path -LiteralPath $Notes)).Trim(); history=$history}

@@ -35,6 +35,8 @@ Var search
 Var marker
 Var folder
 Var setupStage
+Var legacyUplink
+Var isUpdate
 
 !macro openSshFiles action
     !insertmacro ${action} "sshd.exe"
@@ -124,6 +126,7 @@ Var setupStage
 
 ; Сравниваем версии установленного клиента и пакета.
 Function DetectInstallMode
+    StrCpy $legacyUplink 0
     ReadRegStr $2 HKCU "Software\${PRODUCT}\Installer" "InstallLocation"
     ${If} $2 == ""
         ReadRegStr $2 HKCU "${ARP}" "InstallLocation"
@@ -131,12 +134,37 @@ Function DetectInstallMode
     ${If} $2 == ""
         ReadRegStr $2 HKLM "${ARP}" "InstallLocation"
     ${EndIf}
-    Call CompareInstalledVersion
+    ${If} $2 != ""
+        ${If} ${FileExists} "$2\langate.exe"
+            StrCpy $2 "$2\langate.exe"
+        ${Else}
+            StrCpy $2 ""
+        ${EndIf}
+    ${EndIf}
+    !if "${PRODUCT}" == "Langate"
+        ${If} $2 == ""
+            ReadRegStr $2 HKCU "Software\Uplink\Installer" "InstallLocation"
+            ${If} $2 == ""
+                ReadRegStr $2 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Uplink" "InstallLocation"
+            ${EndIf}
+            ${If} $2 == ""
+                ReadRegStr $2 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Uplink" "InstallLocation"
+            ${EndIf}
+            ${If} $2 != ""
+                ${If} ${FileExists} "$2\uplink.exe"
+                    StrCpy $2 "$2\uplink.exe"
+                    StrCpy $legacyUplink 1
+                ${Else}
+                    StrCpy $2 ""
+                ${EndIf}
+            ${EndIf}
+        ${EndIf}
+    !endif
+    Call CompareInstalledExe
 FunctionEnd
 
-Function CompareInstalledVersion
+Function CompareInstalledExe
     StrCmp $2 "" absent
-    StrCpy $2 "$2\langate.exe"
     IfFileExists "$2" compare absent
 compare:
     ClearErrors
@@ -201,6 +229,7 @@ backend:
     SetErrorLevel 2
     Quit
 caller:
+    StrCpy $isUpdate 0
     ClearErrors
     ${GetOptions} $2 "/UPLINKUPDATE" $3
     IfErrors callerInstall
@@ -211,9 +240,11 @@ caller:
     SetErrorLevel 28
     Quit
 callerUpdate:
+    StrCpy $isUpdate 1
     StrCpy $2 "/S /UPLINKMACHINE /UPLINKUPDATE"
     Goto callerReady
 callerInstall:
+    StrCpy $isUpdate 0
     StrCpy $2 "/S /UPLINKMACHINE"
 callerReady:
     UserInfo::GetAccountType
@@ -250,7 +281,12 @@ machineResult:
     InitPluginsDir
     SetOutPath "$PLUGINSDIR"
     File "client-location.ps1"
-    nsExec::ExecToStack '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\client-location.ps1" Install "${PRODUCT}" "$clientRoot" "${TAG}"'
+    ${If} $legacyUplink == 1
+    ${AndIf} $isUpdate == 1
+        nsExec::ExecToStack '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\client-location.ps1" Install "${PRODUCT}" "$clientRoot" "${TAG}" -LegacyBridge'
+    ${Else}
+        nsExec::ExecToStack '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\client-location.ps1" Install "${PRODUCT}" "$clientRoot" "${TAG}"'
+    ${EndIf}
     Pop $1
     Pop $2
     ${If} $1 >= 65536
@@ -290,7 +326,10 @@ elevated:
     ${GetOptions} $0 "/UPLINKUPDATE" $1
     IfErrors normalInstall
     ReadRegStr $2 HKLM "${ARP}" "InstallLocation"
-    Call CompareInstalledVersion
+    ${If} $2 != ""
+        StrCpy $2 "$2\langate.exe"
+    ${EndIf}
+    Call CompareInstalledExe
     Pop $1
     StrCmp $1 "install" normalInstall
     StrCmp $1 "update" normalInstall
@@ -405,6 +444,23 @@ Section
     WriteRegDWORD HKLM "${ARP}" "NoModify" 1
     WriteRegDWORD HKLM "${ARP}" "NoRepair" 1
     IfErrors failed
+    !if "${PRODUCT}" == "Langate"
+        ReadRegStr $0 HKLM "Software\Classes\uplink" ""
+        ${If} $0 == ""
+        ${OrIf} $0 == "URL:Uplink Invitation"
+        ${OrIf} $0 == "URL:Langate Invitation"
+            WriteRegStr HKLM "Software\Classes\uplink" "" "URL:Langate Invitation"
+            WriteRegStr HKLM "Software\Classes\uplink" "URL Protocol" ""
+            WriteRegStr HKLM "Software\Classes\uplink\DefaultIcon" "" '"$INSTDIR\langate.exe",0'
+            WriteRegStr HKLM "Software\Classes\uplink\shell\open\command" "" '"$INSTDIR\langate.exe" "%1"'
+        ${EndIf}
+        DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Uplink"
+        Delete "$SMPROGRAMS\Uplink.lnk"
+        ClearErrors
+        Delete "$PROGRAMFILES64\Uplink\bin\uplinkctl.exe"
+        RMDir "$PROGRAMFILES64\Uplink\bin"
+        ClearErrors
+    !endif
     System::Call 'shell32::SHChangeNotify(i 0x08000000,i 0,p 0,p 0)'
     !insertmacro setupEvent "machine_install" "ok" "exit=0"
     SetErrorLevel 0
@@ -635,6 +691,12 @@ Section Uninstall
     ${If} $0 == '"$INSTDIR\langate.exe" "%1"'
         DeleteRegKey HKLM "${PROTO}"
     ${EndIf}
+    !if "${PRODUCT}" == "Langate"
+        ReadRegStr $0 HKLM "Software\Classes\uplink\shell\open\command" ""
+        ${If} $0 == '"$INSTDIR\langate.exe" "%1"'
+            DeleteRegKey HKLM "Software\Classes\uplink"
+        ${EndIf}
+    !endif
     Delete "$SMPROGRAMS\${PRODUCT}.lnk"
     DeleteRegKey HKLM "${ARP}"
     System::Call 'shell32::SHChangeNotify(i 0x08000000,i 0,p 0,p 0)'

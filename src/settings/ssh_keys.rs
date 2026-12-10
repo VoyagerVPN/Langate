@@ -254,13 +254,60 @@ fn ensure(root: &Path, file: &str) -> io::Result<String> {
     public_key(&destination)
 }
 
+fn migrate_legacy_key_at(home: &Path, root: &Path, file: &str) -> io::Result<()> {
+    if !root
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("langate"))
+    {
+        return Ok(());
+    }
+    let destination = root.join(file);
+    if regular(&destination, false)? {
+        return Ok(());
+    }
+    let legacy_root = home.join(".ssh").join("uplink");
+    let legacy = legacy_root.join(file);
+    if !regular(&legacy_root, true).unwrap_or(false) || !regular(&legacy, false).unwrap_or(false) {
+        return Ok(());
+    }
+    create_dir(root.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    create_dir(root)?;
+    restrict(root, true)?;
+    let staged = tempfile::Builder::new()
+        .prefix(".key-")
+        .rand_bytes(16)
+        .tempdir_in(root)?;
+    let identity = staged.path().join("identity");
+    fs::copy(&legacy, &identity)?;
+    restrict(&identity, false)?;
+    match fs::hard_link(&identity, &destination) {
+        Ok(()) => Ok(()),
+        Err(error)
+            if error.kind() == io::ErrorKind::AlreadyExists && regular(&destination, false)? =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
 pub(super) fn for_request(network: &str, own: &str, peer: &str) -> io::Result<String> {
-    ensure(&location(&profile()?)?, &filename(network, own, peer))
+    let home = profile()?;
+    let root = location(&home)?;
+    let slot = filename(network, own, peer);
+    migrate_legacy_key_at(&home, &root, &slot)?;
+    ensure(&root, &slot)
 }
 
 pub(super) fn forget(network: &str, own: &str, peer: &str, expected: &str) -> io::Result<()> {
-    let root = location(&profile()?)?;
-    forget_at(&root, &filename(network, own, peer), expected)
+    let home = profile()?;
+    let root = location(&home)?;
+    let slot = filename(network, own, peer);
+    forget_at(&root, &slot, expected)?;
+    if crate::service_control::product()? == "Langate" {
+        let _ = forget_at(&home.join(".ssh").join("uplink"), &slot, expected);
+    }
+    Ok(())
 }
 
 pub(super) fn connect(
@@ -308,8 +355,10 @@ fn checked_connection(
     temporary: bool,
 ) -> Result<(PathBuf, PathBuf), ProbeError> {
     let grant = request.grant.as_ref().ok_or(io::ErrorKind::InvalidData)?;
-    let root = location(&profile()?)?;
+    let home = profile()?;
+    let root = location(&home)?;
     let slot = filename(&live.key(), &live.node, &peer.node);
+    migrate_legacy_key_at(&home, &root, &slot)?;
     let key = root.join(&slot);
     let public = request.public_key.as_deref().ok_or(io::ErrorKind::InvalidData)?;
     if !regular(&root, true)? || !regular(&key, false)? || public_key(&key)? != public {
@@ -525,4 +574,23 @@ fn separate_peer_keys_survive_retry_and_rotate_after_the_matching_revocation() {
     forget_at(&store, &slot, &first).unwrap();
     assert_eq!(ensure(&store, &slot).unwrap(), fresh);
     assert_eq!(ensure(&store, &other_slot).unwrap(), other);
+}
+
+#[cfg(test)]
+#[test]
+fn legacy_uplink_ssh_key_migrates_without_overwriting_existing_langate_key() {
+    let temp = tempfile::tempdir().unwrap();
+    let legacy_store = temp.path().join(".ssh").join("uplink");
+    let langate_store = temp.path().join(".ssh").join("langate");
+    let slot = filename("network-a", "self", "friend");
+    let legacy_pub = ensure(&legacy_store, &slot).unwrap();
+    migrate_legacy_key_at(temp.path(), &langate_store, &slot).unwrap();
+    assert_eq!(public_key(&langate_store.join(&slot)).unwrap(), legacy_pub);
+
+    let other_slot = filename("network-b", "self", "friend");
+    let existing_pub = ensure(&langate_store, &other_slot).unwrap();
+    let other_legacy_pub = ensure(&legacy_store, &other_slot).unwrap();
+    assert_ne!(existing_pub, other_legacy_pub);
+    migrate_legacy_key_at(temp.path(), &langate_store, &other_slot).unwrap();
+    assert_eq!(public_key(&langate_store.join(&other_slot)).unwrap(), existing_pub);
 }

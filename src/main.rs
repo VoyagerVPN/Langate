@@ -53,6 +53,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         false
     };
+    if updated {
+        if std::env::current_exe()
+            .ok()
+            .and_then(|path| {
+                path.file_name()
+                    .map(|name| name.eq_ignore_ascii_case("uplink.exe"))
+            })
+            .unwrap_or(false)
+        {
+            let exe = langate::updates::installed_client("Langate")?;
+            let child = std::process::Command::new(exe)
+                .arg("--after-update")
+                .arg(std::process::id().to_string())
+                .spawn()?;
+            unsafe { AllowSetForegroundWindow(child.id()) };
+            return Ok(());
+        }
+        cleanup_legacy_bridge();
+    }
     let join = match args.as_slice() {
         [] => false,
         [_, _] if updated => false,
@@ -170,6 +189,62 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
+        }
+    }
+}
+
+fn cleanup_legacy_bridge() {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::System::Registry::{
+        HKEY_CURRENT_USER, KEY_WOW64_64KEY, RRF_RT_REG_DWORD, RRF_SUBKEY_WOW6464KEY,
+        RegDeleteKeyExW, RegGetValueW,
+    };
+
+    const REPARSE_POINT: u32 = 0x400;
+    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+        let dir = std::path::PathBuf::from(local_app_data)
+            .join("Langate")
+            .join("migration");
+        if std::fs::symlink_metadata(&dir)
+            .is_ok_and(|meta| meta.is_dir() && (meta.file_attributes() & REPARSE_POINT) == 0)
+        {
+            let exe = dir.join("uplink.exe");
+            if std::fs::symlink_metadata(&exe)
+                .is_ok_and(|meta| meta.is_file() && (meta.file_attributes() & REPARSE_POINT) == 0)
+            {
+                let _ = std::fs::remove_file(&exe);
+            }
+            let _ = std::fs::remove_dir(&dir);
+        }
+    }
+
+    let mut flag = 0u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Uplink\\Installer"),
+            w!("LegacyBridge"),
+            RRF_RT_REG_DWORD | RRF_SUBKEY_WOW6464KEY,
+            ptr::null_mut(),
+            (&mut flag as *mut u32).cast(),
+            &mut size,
+        )
+    };
+    if status == 0 && flag == 1 {
+        unsafe {
+            RegDeleteKeyExW(
+                HKEY_CURRENT_USER,
+                w!("Software\\Uplink\\Installer"),
+                KEY_WOW64_64KEY,
+                0,
+            );
+            RegDeleteKeyExW(
+                HKEY_CURRENT_USER,
+                w!("Software\\Uplink"),
+                KEY_WOW64_64KEY,
+                0,
+            );
         }
     }
 }

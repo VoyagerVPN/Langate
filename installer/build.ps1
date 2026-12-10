@@ -15,7 +15,8 @@ try {
         $zip=Join-Path $sdk 'nsis-3.13.zip'
         $sha='BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8'
         if (!(Test-Path $zip) -or (Get-FileHash $zip).Hash -ne $sha) {
-            Invoke-WebRequest -UseBasicParsing 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip' -OutFile $zip
+            & "$env:SystemRoot\System32\curl.exe" -fsSL 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip' -o $zip
+            if ($LASTEXITCODE) {throw 'NSIS download failed'}
         }
         if ((Get-FileHash $zip).Hash -ne $sha) {throw 'NSIS archive checksum mismatch'}
         Expand-Archive -LiteralPath $zip -DestinationPath $sdk -Force

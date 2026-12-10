@@ -1,6 +1,7 @@
 ﻿param([Parameter(Mandatory)][ValidateSet('Install','Remove')][string]$Action,
       [Parameter(Mandatory)][ValidatePattern('^(Langate|Langate-QA-[a-z0-9]+)$')][string]$Product,
-      [string]$Destination, [ValidatePattern('^[0-9A-F]{20}$')][string]$Tag)
+      [string]$Destination, [ValidatePattern('^[0-9A-F]{20}$')][string]$Tag,
+      [switch]$LegacyBridge)
 $ErrorActionPreference='Stop'
 $env:PSModulePath=Join-Path $PSHOME 'Modules'
 $installStep=1
@@ -150,6 +151,95 @@ if ($autostart -match '^"([^"]+)\\langate\.exe" --background$') {
 $moveStartup=$autostart -and $autostart -in @($owned | ForEach-Object {'"'+$_+'" --background'})
 $installStep=3
 Update-CliPath
+if ($Product -eq 'Langate') {
+    $legacyBin=Join-Path $env:ProgramFiles 'Uplink\bin'
+    $legacyOwnerKey='HKCU:\Software\Uplink'
+    $legacyReg=Get-ItemProperty -LiteralPath $legacyOwnerKey -ErrorAction SilentlyContinue
+    $environment=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true)
+    if ($environment) {
+        try {
+            $raw=$environment.GetValue('Path',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            if ($null -ne $raw) {
+                $kind=$environment.GetValueKind('Path')
+                $remaining=[Collections.Generic.List[string]]::new()
+                foreach ($entry in $raw.Split(';')) {$remaining.Add($entry)}
+                $index=$remaining.FindLastIndex([Predicate[string]]{
+                    param($entry)
+                    [Environment]::ExpandEnvironmentVariables($entry.Trim().Trim('"')).TrimEnd('\') -eq $legacyBin
+                })
+                if ($index -ge 0) {
+                    $remaining.RemoveAt($index)
+                    if (!$remaining.Count -and $legacyReg -and $legacyReg.CliCreatedPath) {
+                        $environment.DeleteValue('Path')
+                    } else {$environment.SetValue('Path',($remaining -join ';'),$kind)}
+                }
+            }
+        } finally {$environment.Dispose()}
+    }
+    if ($legacyReg) {
+        if ($null -ne $legacyReg.CliPathEntry) {Remove-ItemProperty -LiteralPath $legacyOwnerKey -Name CliPathEntry -ErrorAction SilentlyContinue}
+        if ($null -ne $legacyReg.CliCreatedPath) {Remove-ItemProperty -LiteralPath $legacyOwnerKey -Name CliCreatedPath -ErrorAction SilentlyContinue}
+    }
+
+    $legacyAutostart=if ($run) {$run.GetValue('Uplink')}
+    if ($legacyAutostart -and $legacyAutostart -match '^"[^"]+\\uplink\.exe" --background$') {
+        if (!$autostart) {
+            Set-ItemProperty -LiteralPath $runKey -Name $Product -Value ('"'+$exe+'" --background')
+            $autostart='"'+$exe+'" --background'
+        }
+        Remove-ItemProperty -LiteralPath $runKey -Name 'Uplink' -ErrorAction SilentlyContinue
+    }
+
+    $legacyNetworks=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Uplink\Networks')
+    if ($legacyNetworks) {
+        try {
+            $langateNetworks=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Langate\Networks')
+            try {
+                $existingNames=$langateNetworks.GetValueNames()
+                foreach ($netId in $legacyNetworks.GetValueNames()) {
+                    if ($netId -notin $existingNames -and $legacyNetworks.GetValueKind($netId) -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
+                        $langateNetworks.SetValue($netId,$legacyNetworks.GetValue($netId),[Microsoft.Win32.RegistryValueKind]::Binary)
+                    }
+                }
+            } finally {$langateNetworks.Dispose()}
+        } finally {$legacyNetworks.Dispose()}
+    }
+
+    $legacyLink=Join-Path ([Environment]::GetFolderPath('Programs')) 'Uplink.lnk'
+    if (Test-Path -LiteralPath $legacyLink) {
+        $legacyShortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($legacyLink)
+        if ($legacyShortcut.TargetPath -like '*\uplink.exe') {[IO.File]::Delete($legacyLink)}
+    }
+
+    $legacyProtocol='HKCU:\Software\Classes\uplink'
+    $legacyHook=Get-Item -LiteralPath "$legacyProtocol\shell\open\command" -ErrorAction SilentlyContinue
+    if ($legacyHook -and ($legacyHook.GetValue('') -match '^"[^"]+\\uplink\.exe" "%1"$')) {
+        Remove-Item -LiteralPath $legacyProtocol -Recurse
+    }
+
+    $legacyArpUser='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Uplink'
+    $legacyArpEntry=Get-ItemProperty -LiteralPath $legacyArpUser -ErrorAction SilentlyContinue
+    if ($legacyArpEntry -and $legacyArpEntry.UplinkMigrated -eq 1) {
+        Remove-Item -LiteralPath $legacyArpUser -Recurse
+    }
+
+    if ($LegacyBridge) {
+        $bridgeDir=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Langate\migration'
+        Check-Directory $bridgeDir
+        [IO.Directory]::CreateDirectory($bridgeDir) | Out-Null
+        $bridgeExe=Join-Path $bridgeDir 'uplink.exe'
+        if (Test-Path -LiteralPath $bridgeExe) {
+            if ((Get-Item -LiteralPath $bridgeExe -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Unexpected redirected migration client'
+            }
+        }
+        [IO.File]::Copy($exe,$bridgeExe,$true)
+        $bridgeKey='HKCU:\Software\Uplink\Installer'
+        if (!(Test-Path -LiteralPath $bridgeKey)) {New-Item -Path $bridgeKey -Force | Out-Null}
+        New-ItemProperty -LiteralPath $bridgeKey -Name InstallLocation -PropertyType String -Value $bridgeDir -Force | Out-Null
+        New-ItemProperty -LiteralPath $bridgeKey -Name LegacyBridge -PropertyType DWord -Value 1 -Force | Out-Null
+    }
+}
 if (!$state -and !$custom -and !$hook -and !$legacy -and !$moveStartup) {return}
 if (!(Test-Path -LiteralPath $key)) {New-Item -Path $key -Force | Out-Null}
 if ($custom) {

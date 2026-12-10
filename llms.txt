@@ -6,7 +6,7 @@
 
 - **Repository**: https://github.com/VoyagerVPN/Langate (renamed from `VoyagerVPN/Uplink`)
 - **License**: GPL-3.0
-- **Current release**: `v0.3.10` (bundled server revision `5`)
+- **Current release**: `v0.3.11` (bundled server revision `5`)
 - **Client platform**: Windows x64 (Rust + Slint UI, includes EasyTier engine and Wintun)
 - **Server platform**: Self-hosted x86-64 VPS with Debian 12 or Ubuntu 24.04 (`systemd`, Python 3, root or passwordless `sudo` SSH access, pinned EasyTier `2.7.1` Linux binary)
 - **Networking**: One Windows adapter connects to multiple networks simultaneously across different servers; each network uses a separate private `/24` subnet

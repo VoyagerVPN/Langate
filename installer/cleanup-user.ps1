@@ -65,6 +65,16 @@ if ([IO.Directory]::Exists($requests)) {
     }
     Remove-Empty $requests
 }
+$migration=Join-Path $localData 'migration'
+Check-Path $migration
+if ([IO.Directory]::Exists($migration)) {
+    $bridge=Join-Path $migration 'uplink.exe'
+    if (Test-Path -LiteralPath $bridge) {
+        Check-Path $bridge
+        [IO.File]::Delete($bridge)
+    }
+    Remove-Empty $migration
+}
 Remove-Empty $localData
 if ([IO.Directory]::Exists($profile)) {
     [IO.File]::Delete((Join-Path $profile 'updates.json'))

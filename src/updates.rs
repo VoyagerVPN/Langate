@@ -662,5 +662,21 @@ mod tests {
                 .trim(),
             r.notes
         );
+
+        let legacy_bytes = fs::read(root.join(".cache/packages/uplink-release.json")).unwrap();
+        let legacy = verified(
+            &legacy_bytes,
+            &key,
+            "0.0.0",
+            concat!("v", env!("CARGO_PKG_VERSION")),
+        )
+        .unwrap();
+        assert_eq!(legacy.product, LEGACY_REPO);
+        assert_eq!(legacy.sha256, r.sha256);
+        assert_eq!(legacy.size, r.size);
+        assert_eq!(legacy.client_sha256, r.client_sha256);
+        assert_eq!(legacy.notes, r.notes);
+        let legacy_pkg = locked(&root.join(".cache/packages/Uplink-Setup.exe"), &legacy.sha256).unwrap();
+        assert_eq!(legacy_pkg.metadata().unwrap().len(), legacy.size);
     }
 }

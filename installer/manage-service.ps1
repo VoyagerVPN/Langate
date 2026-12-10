@@ -28,6 +28,29 @@ if ($service) {
     }
     $service.Dispose()
 }
+$legacyName='UplinkNetwork'
+$legacyFound=$false
+$legacyRunning=$false
+if ($Action -eq 'Install' -and $Product -eq 'Langate') {
+    $legacyService=Get-Service -Name $legacyName -ErrorAction SilentlyContinue
+    if ($legacyService) {
+        try {
+            $legacyImage=(Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$legacyName").ImagePath
+            $legacyPattern='^"'+[regex]::Escape((Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Uplink\packages\'))+'[0-9A-F]{20}\\uplink-network-service\.exe"$'
+            if ($legacyImage -match $legacyPattern) {
+                $legacyFound=$true
+                $legacyRunning=$legacyService.Status -ne 'Stopped'
+                if ($legacyRunning) {
+                    $legacyService.Stop()
+                    $legacyService.WaitForStatus('Stopped',[TimeSpan]::FromSeconds(30))
+                }
+                $running=$running -or $legacyRunning
+            }
+        } finally {
+            $legacyService.Dispose()
+        }
+    }
+}
 if ($Action -eq 'Remove') {
     if ($previous) { Invoke-Control @('delete',$name) }
     Get-NetFirewallRule -Group $sshRuleGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
@@ -85,7 +108,14 @@ try {
     } elseif (Get-Service -Name $name -ErrorAction SilentlyContinue) {
         Invoke-Control @('delete',$name)
     }
+    if ($legacyFound -and $legacyRunning -and (Get-Service -Name $legacyName -ErrorAction SilentlyContinue)) {
+        Start-Service -Name $legacyName
+    }
     throw
 }
 Get-NetFirewallRule -Group $sshRuleGroup -ErrorAction SilentlyContinue |
     Where-Object Name -CNE $sshRule | Remove-NetFirewallRule
+if ($legacyFound) {
+    Invoke-Control @('delete',$legacyName)
+    Get-NetFirewallRule -Group 'Uplink-OpenSSH' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+}
