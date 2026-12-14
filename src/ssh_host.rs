@@ -426,7 +426,7 @@ fn start_with(package: &Path, spec: &HostSpec) -> io::Result<(Host, SshGrant)> {
     step(
         "start SSH grant helper",
         spawn_helper(
-            &package.join("uplink-network-service.exe"),
+            &package.join("langate-network-service.exe"),
             &["--ssh-host", &port, &nonce, &payload],
             spec.administrator,
             breakaway,
