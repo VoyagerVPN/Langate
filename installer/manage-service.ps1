@@ -51,8 +51,20 @@ if ($Action -eq 'Install' -and $Product -eq 'Langate') {
         }
     }
 }
+function Clear-TunnelAdapter([string[]]$Names) {
+    if ($Product -ne 'Langate') { return }
+    $pnputil=Join-Path ([Environment]::SystemDirectory) 'pnputil.exe'
+    try {
+        foreach ($device in Get-PnpDevice -Class Net -ErrorAction SilentlyContinue) {
+            if ($device.InstanceId -like 'SWD\WINTUN\*' -and $Names -contains $device.FriendlyName) {
+                & $pnputil /remove-device $device.InstanceId | Out-Null
+            }
+        }
+    } catch {}
+}
 if ($Action -eq 'Remove') {
     if ($previous) { Invoke-Control @('delete',$name) }
+    Clear-TunnelAdapter @('Langate Tunnel')
     Get-NetFirewallRule -Group $sshRuleGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     $active=Join-Path $network 'active'
     foreach ($path in $root,$network,$active) {
@@ -99,6 +111,8 @@ try {
         New-NetFirewallRule @parameters | Out-Null
         $newSshRule=$true
     }
+    $staleTunnels=if ($legacyFound) { @('Langate Tunnel','Uplink Tunnel') } else { @('Langate Tunnel') }
+    Clear-TunnelAdapter $staleTunnels
     if ($running) { Start-Service -Name $name }
 } catch {
     if ($newSshRule) { Get-NetFirewallRule -Name $sshRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule }

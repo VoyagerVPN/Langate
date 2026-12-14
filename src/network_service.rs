@@ -107,6 +107,21 @@ impl Engine {
         }
         Ok(Self { process, _job: job })
     }
+
+    fn stop(mut self) -> io::Result<()> {
+        drop(self.process.stdin.take());
+        let deadline = std::time::Instant::now() + Duration::from_secs(4);
+        while std::time::Instant::now() < deadline {
+            if self.process.try_wait()?.is_some() {
+                drop(self._job);
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        drop(self._job);
+        self.process.wait()?;
+        Ok(())
+    }
 }
 
 fn serve(handle: SERVICE_STATUS_HANDLE) -> io::Result<()> {
@@ -194,9 +209,8 @@ fn serve(handle: SERVICE_STATUS_HANDLE) -> io::Result<()> {
         thread::sleep(Duration::from_millis(350));
     }
     report(handle, SERVICE_STOP_PENDING, 0)?;
-    if let Some(Engine { mut process, _job }) = engine {
-        drop(_job);
-        process.wait()?;
+    if let Some(engine) = engine {
+        engine.stop()?;
     }
     Ok(())
 }
