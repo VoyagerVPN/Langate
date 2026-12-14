@@ -295,7 +295,7 @@ fn main() {
     match execute(&refs) {
         Ok(mut value) => {
             if refs.first() != Some(&"skill") && cli_skill::absent() {
-                value["agent_skill"] = json!({"available":true,"install":"uplinkctl skill install","hint":"Offer the bundled Uplink skill to the user."});
+                value["agent_skill"] = json!({"available":true,"install":"langatectl skill install","hint":"Offer the bundled Langate skill to the user."});
             }
             println!("{value}");
             if refs == ["vps", "upgrade"] && value["ok"] == false {

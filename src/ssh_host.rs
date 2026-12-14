@@ -631,7 +631,7 @@ fn listen_with(
         || STANDARD.encode(decoded) != encoded
     {
         return Err(io::Error::other(
-            "Uplink refused an invalid local SSH grant.",
+            "Langate refused an invalid local SSH grant.",
         ));
     }
     let openssh = package.join("openssh");
@@ -735,7 +735,7 @@ fn issue_grant(spec: &HostSpec, openssh: &Path, directory: &Path) -> io::Result<
     )?;
     if !signed.status.success() {
         return Err(io::Error::other(
-            "Uplink could not certify the SSH request key.",
+            "Langate could not certify the SSH request key.",
         ));
     }
     step("remove the SSH signing key", fs::remove_file(&authority))?;

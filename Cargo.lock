@@ -2545,6 +2545,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "langate"
+version = "0.3.12"
+dependencies = [
+ "base64",
+ "chrono",
+ "clipboard-win",
+ "curl",
+ "flate2",
+ "i-slint-core",
+ "image",
+ "libloading",
+ "p256",
+ "qrcode",
+ "quircs",
+ "rcgen",
+ "rspolib",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "slint",
+ "slint-build",
+ "socket2",
+ "tempfile",
+ "uuid",
+ "windows",
+ "windows-sys 0.61.2",
+ "winresource",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5086,37 +5117,6 @@ name = "unty"
 version = "0.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6d49784317cd0d1ee7ec5c716dd598ec5b4483ea832a2dced265471cc0f690ae"
-
-[[package]]
-name = "langate"
-version = "0.3.11"
-dependencies = [
- "base64",
- "chrono",
- "clipboard-win",
- "curl",
- "flate2",
- "i-slint-core",
- "image",
- "libloading",
- "p256",
- "qrcode",
- "quircs",
- "rcgen",
- "rspolib",
- "rustls",
- "serde",
- "serde_json",
- "sha2",
- "slint",
- "slint-build",
- "socket2",
- "tempfile",
- "uuid",
- "windows",
- "windows-sys 0.61.2",
- "winresource",
-]
 
 [[package]]
 name = "url"
