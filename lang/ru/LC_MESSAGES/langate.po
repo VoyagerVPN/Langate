@@ -1358,7 +1358,3 @@ msgstr "Не удалось подтвердить SSH-подключение в
 msgctxt "native"
 msgid "The SSH verification timed out."
 msgstr "Истекло время проверки SSH-подключения."
-
-msgctxt "native"
-msgid "This Windows account name is unsupported for SSH."
-msgstr "Это имя учётной записи Windows не поддерживается для SSH."
