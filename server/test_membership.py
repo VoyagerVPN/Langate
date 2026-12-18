@@ -62,6 +62,23 @@ class MembershipTest(unittest.TestCase):
                 self.assertEqual([r["state"] for r in snapshot["ssh_history"] if r["id"] == a["id"]],
                                  ["expired", "granted"])
 
+    def test_ssh_grant_allows_spaces_inside_windows_login(self):
+        import base64
+        from membership import ssh_grant
+
+        wire = b"\0\0\0\x0bssh-ed25519\0\0\0\x20" + b"\x03" * 32
+        host_key = "ssh-ed25519 " + base64.b64encode(wire).decode("ascii")
+        base = {
+            "port": 54321,
+            "host_key": host_key,
+            "certificate": "ssh-ed25519-cert-v01@openssh.com AAAA",
+            "seconds": 900,
+        }
+        self.assertEqual(ssh_grant({**base, "login": "droid 1652"})["login"], "droid 1652")
+        for bad in ("", " ", " droid", "droid ", 'droid"1652', "droid\n1652", "droid\t1652", "a" * 65):
+            with self.assertRaises(ApiError):
+                ssh_grant({**base, "login": bad})
+
     def test_ssh_request_binds_one_public_key_and_keeps_it_private_to_the_parties(self):
         import base64
         from unittest.mock import patch

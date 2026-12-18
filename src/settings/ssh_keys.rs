@@ -367,8 +367,8 @@ fn checked_connection(
     let own: std::net::Ipv4Addr = live.own_ip.parse().map_err(io::Error::other)?;
     let target: std::net::Ipv4Addr = peer.ip.parse().map_err(io::Error::other)?;
     if !target.is_private() || !own.is_private() || own.octets()[..3] != target.octets()[..3]
-        || !grant.login.chars().all(|c| c.is_alphanumeric() || "_-.".contains(c))
-        || grant.login.is_empty() || grant.port < 1024
+        || !crate::ssh_host::valid_login(&grant.login)
+        || grant.port < 1024
         || grant.expires_at.is_some_and(|until| until <= chrono::Utc::now().timestamp())
     {
         return Err(io::ErrorKind::InvalidData.into());
@@ -455,7 +455,7 @@ pub(crate) fn write_client_config(
     write_connection_file(
         file,
         &format!(
-            "User {login}\nPort {port}\nBindAddress {own}\nIdentityFile \"{id}\"\nCertificateFile \"{pins}.cert.pub\"\n\
+            "User \"{login}\"\nPort {port}\nBindAddress {own}\nIdentityFile \"{id}\"\nCertificateFile \"{pins}.cert.pub\"\n\
          UserKnownHostsFile \"{pins}.known\"\nGlobalKnownHostsFile none\nStrictHostKeyChecking yes\n\
          IdentitiesOnly yes\nBatchMode yes\nConnectTimeout 5\n"
         ),
@@ -537,6 +537,38 @@ fn copied_profile_keeps_peer_identity_and_ignores_global_ssh_settings() {
             "missing {line}"
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn client_config_preserves_windows_login_with_spaces() {
+    let temp = tempfile::tempdir().unwrap();
+    let config = temp.path().join("space.conf");
+    let ip = Ipv4Addr::new(10, 4, 5, 7);
+    write_client_config(
+        &config,
+        "~/.ssh/langate/fixed.key",
+        "~/.ssh/langate/fixed.key",
+        "droid 1652",
+        Ipv4Addr::new(10, 4, 5, 2),
+        54321,
+    )
+    .unwrap();
+    let output = Command::new("ssh.exe")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["-G", "-F"])
+        .arg(config)
+        .arg(ip.to_string())
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let settings = String::from_utf8(output.stdout)
+        .unwrap()
+        .to_ascii_lowercase();
+    assert!(
+        settings.lines().any(|entry| entry == "user droid 1652"),
+        "unexpected ssh -G output: {settings}"
+    );
 }
 
 #[cfg(test)]

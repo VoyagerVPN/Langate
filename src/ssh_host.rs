@@ -495,20 +495,29 @@ fn key_line(path: &Path) -> io::Result<String> {
     Ok(format!("{kind} {data}"))
 }
 
+pub(crate) fn valid_login(login: &str) -> bool {
+    let len = login.chars().count();
+    (1..=64).contains(&len)
+        && !login.starts_with(' ')
+        && !login.ends_with(' ')
+        && login
+            .chars()
+            .all(|c| c.is_alphanumeric() || "_-. ".contains(c))
+}
+
 fn own_login() -> io::Result<String> {
     let mut buffer = [0u16; 256];
     let mut length = buffer.len() as u32;
     if unsafe { GetUserNameW(buffer.as_mut_ptr(), &mut length) } == 0 {
-        return Err(io::Error::last_os_error());
+        return Err(io::Error::other(format!(
+            "read the Windows SSH account: {}",
+            io::Error::last_os_error()
+        )));
     }
     let login = String::from_utf16(&buffer[..length as usize - 1])
-        .map_err(io::Error::other)?
+        .map_err(|error| io::Error::other(format!("read the Windows SSH account: {error}")))?
         .to_lowercase();
-    if login.is_empty()
-        || !login
-            .chars()
-            .all(|c| c.is_alphanumeric() || "_-.".contains(c))
-    {
+    if !valid_login(&login) {
         return Err(io::Error::other(
             "This Windows account name is unsupported for SSH.",
         ));
@@ -666,7 +675,7 @@ fn listen_with(
             &config,
             format!(
                 "ListenAddress {address}\nHostKey {}\nPidFile none\nAuthorizedKeysFile none\n\
-         TrustedUserCAKeys {}\nAllowUsers {login}@{}\nAuthenticationMethods publickey\n\
+         TrustedUserCAKeys {}\nAllowUsers \"{login}@{}\"\nAuthenticationMethods publickey\n\
          PasswordAuthentication no\nDisableForwarding yes\nPermitUserEnvironment no\nSubsystem sftp internal-sftp\n",
                 config_path(&host)?,
                 config_path(&authority.with_extension("pub"))?,
@@ -721,7 +730,7 @@ fn issue_grant(spec: &HostSpec, openssh: &Path, directory: &Path) -> io::Result<
         "save SSH request key",
         fs::write(&identity, format!("{}\n", spec.public_key)),
     )?;
-    let login = step("read the Windows SSH account", own_login())?;
+    let login = own_login()?;
     let mut sign = ssh_command(openssh, "ssh-keygen.exe");
     sign.args(["-q", "-s"])
         .arg(&authority)
@@ -951,6 +960,23 @@ fn restored_listener_uses_the_same_host_key_certificate_port_and_rights() {
         ..spec
     };
     assert!(listen_with(&changed, &package, Some(&saved)).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn valid_login_accepts_internal_spaces_and_rejects_unsafe_characters() {
+    assert!(valid_login("user"));
+    assert!(valid_login("droid 1652"));
+    assert!(valid_login("ivan.petrov_01-pc"));
+    assert!(!valid_login(""));
+    assert!(!valid_login(" "));
+    assert!(!valid_login(" droid"));
+    assert!(!valid_login("droid "));
+    assert!(!valid_login("droid\"1652"));
+    assert!(!valid_login("droid\n1652"));
+    assert!(!valid_login("droid\t1652"));
+    assert!(!valid_login("droid@1652"));
+    assert!(!valid_login(&"a".repeat(65)));
 }
 
 #[cfg(test)]

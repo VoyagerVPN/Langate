@@ -45,7 +45,7 @@ def ssh_grant(value):
         raise ApiError(400, "Invalid SSH grant")
     login, port, seconds = value.get("login"), value.get("port"), value.get("seconds")
     certificate = value.get("certificate")
-    if (not isinstance(login, str) or not re.fullmatch(r"[\w.\-]{1,64}", login)
+    if (not isinstance(login, str) or not re.fullmatch(r"(?! )[\w.\- ]{1,64}(?<! )", login)
             or type(port) is not int or not 1024 <= port <= 65535
             or type(seconds) is not int or seconds not in (0, 900, 3600, 10800, 86400)
             or not isinstance(certificate, str)
