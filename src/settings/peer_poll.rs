@@ -1,5 +1,5 @@
-use super::{read_raw, rooms, saved_urls, update};
-use crate::transport::{self, PingError};
+use super::{collect_rooms, read_raw, saved_urls, update_raw};
+use crate::transport::{self, Availability, Membership, Participant, PingError};
 use serde_json::Value;
 use std::{
     io,
@@ -85,6 +85,13 @@ fn sample(
     (None, lines)
 }
 
+fn should_probe(net: &Membership, row: &Participant) -> bool {
+    row.node != net.node
+        && (net.availability != Availability::Available
+            || row.present
+            || row.ping_ms.is_some())
+}
+
 pub(super) fn poll_with(
     path: &Path,
     probe: impl Fn(&str, &str) -> Result<u32, PingError> + Sync,
@@ -94,7 +101,7 @@ pub(super) fn poll_with(
         return Ok(false);
     }
     let mut changed = false;
-    for net in rooms(path)?.into_iter().filter_map(|room| room.live) {
+    for net in collect_rooms(&prefs, true)?.into_iter().filter_map(|room| room.live) {
         if net.availability.membership_gone() || net.rows.is_empty() {
             continue;
         }
@@ -105,11 +112,12 @@ pub(super) fn poll_with(
             );
             continue;
         }
+        let targets: Vec<_> = net.rows.iter().filter(|row| should_probe(&net, row)).collect();
         let mut readings = Vec::new();
-        for batch in net.rows.chunks(8) {
+        for batch in targets.chunks(8) {
             thread::scope(|scope| {
                 let mut workers = Vec::new();
-                for row in batch.iter().filter(|row| row.node != net.node) {
+                for &row in batch {
                     workers.push((row, scope.spawn(|| sample(&net.own_ip, &row.ip, &probe))));
                 }
                 for (row, worker) in workers {
@@ -125,7 +133,10 @@ pub(super) fn poll_with(
             continue;
         }
         let key = net.key();
-        update(path, |prefs| {
+        let raw = &prefs["live"][&key];
+        let raw_session = raw["session"].clone();
+        let raw_session_dpapi = raw["session_dpapi"].clone();
+        update_raw(path, |prefs| {
             if prefs["power"] == false
                 || prefs["pending_power"] == false
                 || !saved_urls(prefs)?.contains(&key.as_str())
@@ -133,7 +144,12 @@ pub(super) fn poll_with(
                 return Ok(());
             }
             let current = &mut prefs["live"][&key];
-            if current["session"] != net.session || current["own_ip"] != net.own_ip {
+            if current["id"] != net.id
+                || current["node"] != net.node
+                || current["own_ip"] != net.own_ip
+                || current["session"] != raw_session
+                || current["session_dpapi"] != raw_session_dpapi
+            {
                 return Ok(());
             }
             if let Some(rows) = current["rows"].as_array_mut() {
@@ -228,6 +244,118 @@ mod tests {
             replacement[field] = "changed".into();
             retain_readings(&mut replacement, &current);
             assert!(replacement["rows"][1]["ping_ms"].is_null());
+        }
+    }
+
+    #[test]
+    fn available_skips_only_offline_peers_and_clears_stale_ping() {
+        use serde_json::json;
+        use std::{collections::BTreeSet, fs, sync::Mutex};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let url = "uplink://example.org/networks/1234";
+        let network = json!({
+            "host": "example.org", "id": "1234", "name": "Test", "node": "me",
+            "session": "", "session_dpapi": "not-valid-dpapi",
+            "own_ip": "10.1.2.3", "availability": "available",
+            "rows": [
+                {"node": "me", "nick": "A", "ip": "10.1.2.3", "present": true, "ping_ms": 10},
+                {"node": "online", "nick": "B", "ip": "10.1.2.4", "present": true},
+                {"node": "offline", "nick": "C", "ip": "10.1.2.5", "present": false},
+                {"node": "leaving", "nick": "D", "ip": "10.1.2.6", "present": false, "ping_ms": 25}
+            ]
+        });
+        fs::write(&path, json!({"rooms": [url], "live": {(url): network}}).to_string()).unwrap();
+
+        let probed = Mutex::new(BTreeSet::new());
+        assert!(poll_with(&path, |_, target| {
+            probed.lock().unwrap().insert(target.to_owned());
+            if target == "10.1.2.4" {
+                Ok(15)
+            } else {
+                Err(PingError::Status(11010))
+            }
+        }).unwrap());
+
+        assert_eq!(
+            probed.into_inner().unwrap(),
+            BTreeSet::from(["10.1.2.4".to_owned(), "10.1.2.6".to_owned()])
+        );
+        let saved = read_raw(&path).unwrap();
+        let live = &saved["live"][url];
+        assert_eq!(live["session"], "");
+        assert_eq!(live["session_dpapi"], "not-valid-dpapi");
+        assert_eq!(live["rows"][0]["ping_ms"], 10);
+        assert_eq!(live["rows"][1]["ping_ms"], 15);
+        assert!(live["rows"][2]["ping_ms"].is_null());
+        assert!(live["rows"][3]["ping_ms"].is_null());
+    }
+
+    #[test]
+    fn unreachable_and_sync_failed_keep_probing_non_present_peers() {
+        use serde_json::json;
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let url = "uplink://example.org/networks/1234";
+        for availability in ["unreachable", "sync_failed"] {
+            let network = json!({
+                "host": "example.org", "id": "1234", "name": "Test", "node": "me",
+                "session": "", "session_dpapi": "not-valid-dpapi",
+                "own_ip": "10.1.2.3", "availability": availability,
+                "rows": [
+                    {"node": "me", "nick": "A", "ip": "10.1.2.3", "present": false},
+                    {"node": "peer", "nick": "B", "ip": "10.1.2.4", "present": false}
+                ]
+            });
+            fs::write(&path, json!({"rooms": [url], "live": {(url): network}}).to_string()).unwrap();
+
+            assert!(poll_with(&path, |_, target| {
+                assert_eq!(target, "10.1.2.4");
+                Ok(33)
+            }).unwrap(), "{availability}");
+            let saved = read_raw(&path).unwrap();
+            assert_eq!(saved["live"][url]["session_dpapi"], "not-valid-dpapi");
+            assert_eq!(saved["live"][url]["rows"][1]["ping_ms"], 33);
+        }
+    }
+
+    #[test]
+    fn poll_skips_stale_write_when_room_identity_or_session_changes() {
+        use serde_json::json;
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let url = "uplink://example.org/networks/1234";
+        for field in ["id", "node", "own_ip", "session", "session_dpapi"] {
+            let base = if field == "session" {
+                json!({
+                    "host": "example.org", "id": "1234", "name": "Test", "node": "me",
+                    "session": "plain-old", "own_ip": "10.1.2.3", "availability": "available",
+                    "rows": [{"node": "peer", "nick": "B", "ip": "10.1.2.4", "present": true}]
+                })
+            } else {
+                json!({
+                    "host": "example.org", "id": "1234", "name": "Test", "node": "me",
+                    "session": "", "session_dpapi": "old-dpapi",
+                    "own_ip": "10.1.2.3", "availability": "available",
+                    "rows": [{"node": "peer", "nick": "B", "ip": "10.1.2.4", "present": true}]
+                })
+            };
+            let prefs = json!({"rooms": [url], "live": {(url): base}});
+            fs::write(&path, prefs.to_string()).unwrap();
+
+            let changed = poll_with(&path, |_, _| {
+                let mut mutated = prefs.clone();
+                mutated["live"][url][field] = "replaced".into();
+                fs::write(&path, mutated.to_string()).unwrap();
+                Ok(44)
+            }).unwrap();
+            assert!(!changed, "{field}");
+            assert!(read_raw(&path).unwrap()["live"][url]["rows"][0]["ping_ms"].is_null(), "{field}");
         }
     }
 }

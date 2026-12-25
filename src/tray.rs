@@ -220,7 +220,7 @@ fn choose_icon() -> io::Result<HICON> {
             }
         }
         "ping" => ping_icon(
-            crate::settings::rooms(&path)?
+            crate::settings::rooms_public(&path)?
                 .first()
                 .and_then(|r| r.server_ms),
         ),

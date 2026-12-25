@@ -83,11 +83,27 @@ fn saved_urls(prefs: &Value) -> io::Result<Vec<&str>> {
         .collect()
 }
 
+fn parse_membership_public(raw: &Value) -> Result<crate::transport::Membership, serde_json::Error> {
+    let mut sanitized = raw.clone();
+    if let Some(obj) = sanitized.as_object_mut() {
+        obj.remove("session_dpapi");
+        obj.insert("session".into(), Value::String(String::new()));
+    }
+    serde_json::from_value(sanitized)
+}
+
 fn room_info(prefs: &Value, url: &str) -> Room {
+    let live = serde_json::from_value::<crate::transport::Membership>(prefs["live"][url].clone()).ok();
+    room_info_with_live(prefs, url, live)
+}
+
+fn room_info_with_live(
+    prefs: &Value,
+    url: &str,
+    live: Option<crate::transport::Membership>,
+) -> Room {
     use crate::invite::{ARENA, COOP, NIGHT, PINE};
-    if let Ok(live) =
-        serde_json::from_value::<crate::transport::Membership>(prefs["live"][url].clone())
-    {
+    if let Some(live) = live {
         let saved_revision = prefs["saved_passwords"][url]["revision"].as_str();
         let password_shareable = live.methods.as_ref().is_some_and(|methods| {
             methods.password && saved_revision.is_some()
@@ -174,21 +190,52 @@ fn room_info(prefs: &Value, url: &str) -> Room {
     }
 }
 
-pub fn rooms(path: &Path) -> io::Result<Vec<Room>> {
-    let prefs = read(path)?;
-    saved_urls(&prefs)?
+fn collect_rooms(prefs: &Value, redact_session: bool) -> io::Result<Vec<Room>> {
+    saved_urls(prefs)?
         .into_iter()
         .map(|url| {
-            if crate::invite::canonical(url).is_none() {
-                let membership: crate::transport::Membership =
-                    serde_json::from_value(prefs["live"][url].clone())?;
+            let parsed_live = if redact_session {
+                parse_membership_public(&prefs["live"][url])
+            } else {
+                serde_json::from_value::<crate::transport::Membership>(prefs["live"][url].clone())
+            };
+            let live = if crate::invite::canonical(url).is_none() {
+                let membership = parsed_live?;
                 if membership.key() != url {
                     return Err(io::Error::other("Invalid saved network"));
                 }
-            }
-            Ok(room_info(&prefs, url))
+                Some(membership)
+            } else {
+                parsed_live.ok()
+            };
+            Ok(room_info_with_live(prefs, url, live))
         })
         .collect()
+}
+
+pub fn rooms(path: &Path) -> io::Result<Vec<Room>> {
+    collect_rooms(&read(path)?, false)
+}
+
+pub fn rooms_public(path: &Path) -> io::Result<Vec<Room>> {
+    collect_rooms(&read_raw(path)?, true)
+}
+
+pub struct UiSnapshot {
+    pub nickname: String,
+    pub rooms: Vec<Room>,
+    pub options: Options,
+    pub language: String,
+}
+
+pub fn ui_snapshot(path: &Path, fallback_nick: &str) -> io::Result<UiSnapshot> {
+    let prefs = read_raw(path)?;
+    Ok(UiSnapshot {
+        nickname: nickname_from(&prefs, fallback_nick),
+        rooms: collect_rooms(&prefs, true)?,
+        options: options_from(&prefs)?,
+        language: language_from(&prefs),
+    })
 }
 
 pub fn load(path: &Path) -> io::Result<bool> {
@@ -515,8 +562,11 @@ fn partial_network_failure_preserves_other_connections() {
 }
 
 pub fn options(path: &Path) -> io::Result<Options> {
-    let prefs = read_raw(path)?;
-    let urls = saved_urls(&prefs)?;
+    options_from(&read_raw(path)?)
+}
+
+fn options_from(prefs: &Value) -> io::Result<Options> {
+    let urls = saved_urls(prefs)?;
     let mut live = urls
         .into_iter()
         .filter(|key| prefs["live"][*key].is_object())
@@ -718,10 +768,11 @@ fn mark_adapter_start(prefs: &mut Value) {
 }
 
 pub fn nickname(path: &Path, fallback: &str) -> io::Result<String> {
-    Ok(read_raw(path)?["nickname"]
-        .as_str()
-        .unwrap_or(fallback)
-        .to_owned())
+    Ok(nickname_from(&read_raw(path)?, fallback))
+}
+
+fn nickname_from(prefs: &Value, fallback: &str) -> String {
+    prefs["nickname"].as_str().unwrap_or(fallback).to_owned()
 }
 
 fn validated_name(name: &str, limit: usize) -> io::Result<&str> {
@@ -819,12 +870,15 @@ pub fn save_tray_mode(path: &Path, mode: &str) -> io::Result<()> {
 }
 
 pub fn language(path: &Path) -> io::Result<String> {
-    let prefs = read_raw(path)?;
-    Ok(prefs["language"]
+    Ok(language_from(&read_raw(path)?))
+}
+
+fn language_from(prefs: &Value) -> String {
+    prefs["language"]
         .as_str()
         .filter(|v| crate::i18n::supports(v))
         .unwrap_or("ru")
-        .to_owned())
+        .to_owned()
 }
 
 pub fn save_language(path: &Path, code: &str) -> io::Result<()> {
@@ -868,6 +922,21 @@ fn write_field(path: &Path, key: &str, text: &str) -> io::Result<()> {
 }
 
 fn update(path: &Path, change: impl FnOnce(&mut Value) -> io::Result<()>) -> io::Result<()> {
+    update_mode(path, true, change)
+}
+
+pub(super) fn update_raw(
+    path: &Path,
+    change: impl FnOnce(&mut Value) -> io::Result<()>,
+) -> io::Result<()> {
+    update_mode(path, false, change)
+}
+
+fn update_mode(
+    path: &Path,
+    decrypt_sessions: bool,
+    change: impl FnOnce(&mut Value) -> io::Result<()>,
+) -> io::Result<()> {
     let dir = path
         .parent()
         .ok_or_else(|| io::Error::other("No settings directory"))?;
@@ -883,9 +952,15 @@ fn update(path: &Path, change: impl FnOnce(&mut Value) -> io::Result<()>) -> io:
     if !value.is_object() {
         return Err(io::Error::other("Invalid settings"));
     }
-    let sessions = membership_sessions::Sessions::decrypt(&mut value)?;
+    let sessions = if decrypt_sessions {
+        Some(membership_sessions::Sessions::decrypt(&mut value)?)
+    } else {
+        None
+    };
     change(&mut value)?;
-    sessions.encrypt(&mut value)?;
+    if let Some(sessions) = sessions {
+        sessions.encrypt(&mut value)?;
+    }
 
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer(&mut file, &value)?;
@@ -904,7 +979,7 @@ mod tests {
         let path = dir.path().join("prefs.json");
         let url = "uplink://example.org/networks/1234";
         let network = serde_json::json!({"host":"example.org","id":"1234","name":"Test","node":"me",
-            "session":"private-secret","own_ip":"10.1.2.3","rows":[
+            "session":"private-secret","own_ip":"10.1.2.3","availability":"unreachable","rows":[
                 {"node":"me","nick":"A","ip":"10.1.2.3","present":true,"ping_ms":37},
                 {"node":"other","nick":"B","ip":"10.1.2.4","present":false}]});
         fs::write(&path, serde_json::json!({"rooms":[url],"live":{(url):network}}).to_string()).unwrap();
@@ -930,6 +1005,45 @@ mod tests {
         assert_eq!(calls.into_inner(), 2);
         assert!(read(&path).unwrap()["live"][url]["rows"][1]["ping_ms"].is_null());
         assert!(!rooms(&path).unwrap()[0].participants("A")[1].online);
+    }
+
+    #[test]
+    fn rooms_public_and_ui_snapshot_skip_dpapi_and_redact_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let plain_url = "uplink://example.org/networks/plain";
+        let dpapi_url = "uplink://example.org/networks/dpapi";
+        let legacy_url = "uplink://example.org/networks/legacy";
+        let prefs = serde_json::json!({
+            "nickname": "Mira",
+            "language": "en",
+            "power": false,
+            "rooms": [plain_url, dpapi_url, legacy_url],
+            "live": {
+                (plain_url): {"host":"example.org","id":"plain","name":"Plain","node":"me","session":"plain-secret","server_ms":19,"rows":[]},
+                (dpapi_url): {"host":"example.org","id":"dpapi","name":"Sealed","node":"me","session":"","session_dpapi":"not-valid-dpapi","server_ms":24,"rows":[]},
+                (legacy_url): {"host":"example.org","id":"legacy","name":"Envelope","node":"me","session":{"dpapi":"not-valid-dpapi"},"server_ms":31,"rows":[]},
+            }
+        });
+        fs::write(&path, prefs.to_string()).unwrap();
+
+        assert!(rooms(&path).is_err());
+
+        let public = rooms_public(&path).unwrap();
+        assert_eq!(public.len(), 3);
+        assert_eq!(public.iter().map(|r| r.server_ms).collect::<Vec<_>>(), [Some(19), Some(24), Some(31)]);
+        for room in &public {
+            assert_eq!(room.live.as_ref().unwrap().session, "");
+        }
+
+        let snap = ui_snapshot(&path, "fallback").unwrap();
+        assert_eq!(snap.nickname, "Mira");
+        assert_eq!(snap.language, "en");
+        assert!(!snap.options.enabled);
+        assert_eq!(snap.rooms.iter().map(|r| r.url.as_str()).collect::<Vec<_>>(), [plain_url, dpapi_url, legacy_url]);
+        for room in &snap.rooms {
+            assert_eq!(room.live.as_ref().unwrap().session, "");
+        }
     }
 
     #[test]

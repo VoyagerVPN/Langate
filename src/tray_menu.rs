@@ -9,16 +9,18 @@ use std::{
     cell::{Cell, RefCell},
     io,
     mem::size_of,
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     path::Path,
+    ptr,
     rc::Rc,
     sync::{Arc, Mutex},
     thread,
-    time::Duration,
 };
 use langate::{changed, control, settings};
 use windows_sys::Win32::{
-    Foundation::POINT,
+    Foundation::{POINT, WAIT_OBJECT_0},
     Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
+    System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects},
     UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
 };
 use winit::{
@@ -69,6 +71,7 @@ pub fn run(x: i32, y: i32, light_taskbar: bool) -> Result<(), Box<dyn std::error
     let window = TrayMenu::new()?;
     slint::select_bundled_translation(&settings::language(&path)?)?;
     window.set_light_taskbar(light_taskbar);
+    let event = changed::listen()?;
     sync_preferences(&window, &path)?;
 
     let input = Rc::new(RefCell::new(None));
@@ -92,18 +95,33 @@ pub fn run(x: i32, y: i32, light_taskbar: bool) -> Result<(), Box<dyn std::error
         active_input.replace(Some(result));
     })?;
 
-    let sync = slint::Timer::default();
+    let stop = unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) };
+    if stop.is_null() {
+        return Err(io::Error::last_os_error().into());
+    }
+    let stop = unsafe { OwnedHandle::from_raw_handle(stop) };
+    let stop_wait = stop.try_clone()?;
     let weak = window.as_weak();
-    let current = path.clone();
-    sync.start(
-        slint::TimerMode::Repeated,
-        Duration::from_millis(350),
-        move || {
-            if let Some(ui) = weak.upgrade() {
-                let _ = sync_preferences(&ui, &current);
+    let current = path.as_ref().clone();
+    let watcher = thread::spawn(move || {
+        let handles = [stop_wait.as_raw_handle(), event.as_raw_handle()];
+        // Отдельное событие остановки гарантирует завершение потока сразу после закрытия меню.
+        while unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE) }
+            == WAIT_OBJECT_0 + 1
+        {
+            let prefs = read_preferences(&current);
+            if weak
+                .upgrade_in_event_loop(move |ui| {
+                    if let Ok((power_on, mode)) = prefs {
+                        apply_preferences(&ui, power_on, mode);
+                    }
+                })
+                .is_err()
+            {
+                break;
             }
-        },
-    );
+        }
+    });
 
     let choice = Rc::new(Cell::new(None));
     let output = choice.clone();
@@ -157,7 +175,12 @@ pub fn run(x: i32, y: i32, light_taskbar: bool) -> Result<(), Box<dyn std::error
             }
         }
     });
-    window.run()?;
+    let run_result = window.run();
+    unsafe {
+        SetEvent(stop.as_raw_handle());
+    }
+    let _ = watcher.join();
+    run_result?;
 
     if let Some(result) = input.take() {
         drop(result?);
@@ -176,13 +199,24 @@ pub fn run(x: i32, y: i32, light_taskbar: bool) -> Result<(), Box<dyn std::error
     Ok(())
 }
 
-fn sync_preferences(ui: &TrayMenu, path: &Path) -> io::Result<()> {
-    ui.set_power_on(settings::options(path)?.enabled);
-    ui.set_mode(match settings::tray_mode(path)?.as_str() {
+fn read_preferences(path: &Path) -> io::Result<(bool, TrayChoice)> {
+    let power_on = settings::options(path)?.enabled;
+    let mode = match settings::tray_mode(path)?.as_str() {
         "ping" => TrayChoice::Ping,
         "system" => TrayChoice::System,
         _ => TrayChoice::Green,
-    });
+    };
+    Ok((power_on, mode))
+}
+
+fn apply_preferences(ui: &TrayMenu, power_on: bool, mode: TrayChoice) {
+    ui.set_power_on(power_on);
+    ui.set_mode(mode);
+}
+
+fn sync_preferences(ui: &TrayMenu, path: &Path) -> io::Result<()> {
+    let (power_on, mode) = read_preferences(path)?;
+    apply_preferences(ui, power_on, mode);
     Ok(())
 }
 

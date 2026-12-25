@@ -346,7 +346,7 @@ fn start_join(
                 ui.global::<NetworkUi>().set_join_step(step as i32)
             });
         };
-        let result = join(&path, &progress).and_then(|()| settings::rooms(&path));
+        let result = join(&path, &progress).and_then(|()| settings::rooms_public(&path));
         let _ = weak.upgrade_in_event_loop(move |ui| {
             let net = ui.global::<NetworkUi>();
             if let Err(error) = &result {
@@ -365,7 +365,7 @@ fn start_join(
 }
 
 fn finish_room_change(ui: &RoomWindow, prefs: &Path, result: io::Result<()>) {
-    match result.and_then(|()| settings::rooms(prefs)) {
+    match result.and_then(|()| settings::rooms_public(prefs)) {
         Ok(rooms) => apply_room_change(ui, rooms),
         Err(e) => show_error(ui, e),
     }
@@ -500,7 +500,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 ui.set_error("".into());
                 ui.set_nickname(name.trim().into());
                 ui.set_welcome_open(false);
-                if let Ok(rooms) = settings::rooms(&profile) {
+                if let Ok(rooms) = settings::rooms_public(&profile) {
                     apply_rooms(&ui, rooms);
                 }
                 open_pending_invite(&ui, &profile);
@@ -511,14 +511,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(url) = pending_invite {
         settings::queue_invite(&path, url)?;
     }
-    apply_rooms(&window, settings::rooms(&path)?);
+    apply_rooms(&window, settings::rooms_public(&path)?);
     let weak = window.as_weak();
     let prefs = path.clone();
     window.on_sort_members(move |by_ping| {
         if let Some(ui) = weak.upgrade() {
             ui.set_descending(ui.get_by_ping() == by_ping && !ui.get_descending());
             ui.set_by_ping(by_ping);
-            if let Ok(rooms) = settings::rooms(&prefs) {
+            if let Ok(rooms) = settings::rooms_public(&prefs) {
                 if let Some(room) = rooms.first() {
                     refresh_members(&ui, room);
                 }
@@ -561,7 +561,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         match settings::save_nickname(&prefs, name.as_str()) {
             Ok(()) => {
                 ui.set_nickname(name.trim().into());
-                if let Ok(rooms) = settings::rooms(&prefs) {
+                if let Ok(rooms) = settings::rooms_public(&prefs) {
                     apply_rooms(&ui, rooms);
                 }
                 ui.set_editing(false);
@@ -585,7 +585,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let weak = ui.as_weak();
         std::thread::spawn(move || {
             let result = settings::rename_network_member(&profile, &selected, &participant, &name)
-                .and_then(|()| settings::rooms(&profile));
+                .and_then(|()| settings::rooms_public(&profile));
             let _ = weak.upgrade_in_event_loop(move |ui| {
                 ui.set_alias_saving(false);
                 if ui.get_invite_url() != selected {
@@ -667,21 +667,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         while unsafe { WaitForSingleObject(event.as_raw_handle(), INFINITE) } == 0 {
             let result = (|| -> io::Result<_> {
                 Ok((
-                    settings::nickname(&refresh_path, &peers::windows_name())?,
-                    settings::rooms(&refresh_path)?,
-                    settings::options(&refresh_path)?,
-                    settings::language(&refresh_path)?,
+                    settings::ui_snapshot(&refresh_path, &peers::windows_name())?,
                     langate::startup::enabled()?,
                 ))
             })();
             let inbox = refresh_path.clone();
             if weak
                 .upgrade_in_event_loop(move |ui| match result {
-                    Ok((nick, rooms, options, language, autostart)) => {
+                    Ok((snapshot, autostart)) => {
                         open_pending_invite(&ui, &inbox);
-                        apply_language(&ui, &language);
-                        apply_options(&ui, options, autostart);
-                        apply_synced_rooms(&ui, nick, rooms);
+                        apply_language(&ui, &snapshot.language);
+                        apply_options(&ui, snapshot.options, autostart);
+                        apply_synced_rooms(&ui, snapshot.nickname, snapshot.rooms);
                     }
                     Err(e) => show_error(&ui, e),
                 })
