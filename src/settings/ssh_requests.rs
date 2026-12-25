@@ -391,11 +391,13 @@ enum PeerTarget<'a> {
 
 fn scoped_status(path: &Path, target: PeerTarget<'_>) -> io::Result<PeerSshStatus> {
     let _guard = transport_lock(path)?;
-    let prefs = read(path)?;
+    let prefs = super::read_raw(path)?;
     let urls = saved_urls(&prefs)?;
     let key = urls.first().ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "You are not a member of a network"))?;
     let record = &prefs["live"][*key];
-    let membership: Option<Membership> = serde_json::from_value(record.clone())?;
+    let membership: Option<Membership> = (!record.is_null())
+        .then(|| super::parse_membership_public(record))
+        .transpose()?;
     let ip = match target {
         PeerTarget::Ip(ip) => ip,
         PeerTarget::Member { room, node } => {
