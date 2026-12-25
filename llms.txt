@@ -6,11 +6,11 @@
 
 - **Repository**: https://github.com/VoyagerVPN/Langate (renamed from `VoyagerVPN/Uplink`)
 - **License**: GPL-3.0
-- **Current release**: `v0.3.14` (bundled server revision `6`)
+- **Current release**: `v0.3.15` (bundled server revision `9`)
 - **Client platform**: Windows x64 (Rust + Slint UI, includes EasyTier engine and Wintun)
-- **Server platform**: Self-hosted x86-64 VPS with Debian 12 or Ubuntu 24.04 (`systemd`, Python 3, root or passwordless `sudo` SSH access, pinned EasyTier `2.7.1` Linux binary)
+- **Server platform**: Self-hosted Linux VPS (`x86_64` or `aarch64`, `systemd`, root or passwordless `sudo` SSH access) running a single static Rust binary (`langate-server`) with embedded EasyTier `2.7.2` and zero runtime dependencies (no Python, nginx, or certbot)
 - **Networking**: One Windows adapter connects to multiple networks simultaneously across different servers; each network uses a separate private `/24` subnet
-- **Ports & proxy support**: TCP `80`/`443` (certificate issuance and client API) and UDP `9993` (tunnel); supports a hosting provider's HTTPS proxy forwarding to port `8930` and NAT setups with a forwarded external UDP port
+- **Ports & proxy support**: TCP `80`/`443` (6-day Let's Encrypt IP certificates and client API), UDP `9993` (tunnel), and optional UDP `9994` (2nd STUN port for direct P2P NAT discovery); supports a hosting provider's HTTPS proxy forwarding to port `8930` and NAT setups with forwarded external UDP ports
 - **Domain & cloud accounts**: No custom domain or third-party cloud control-plane account required
 - **Credentials & access**: Per-member EasyTier credentials (30-day device credentials auto-renewed on sync while membership is active; leaving or removing a member revokes access)
 - **Backwards compatibility**: Accepts both `langate://` and legacy `uplink://` invitations and migrates seamlessly from existing `%APPDATA%\Uplink` profiles and `uplink-*` VPS server instances
@@ -23,7 +23,7 @@
 ## Limitations and Non-Goals
 
 - **Windows x64 client only**: There is no macOS or Linux desktop client.
-- **Native file delivery**: Planned for `0.4.0` and not available in `0.3.9`. Agents can still resolve a peer's nickname and virtual IP for an existing file-sharing app.
+- **Native file delivery**: Planned for `0.4.0` and not available in `0.3.15`. Agents can still resolve a peer's nickname and virtual IP for an existing file-sharing app.
 - **Human-gated UI actions**: Incoming SSH approvals (`langatectl ssh review`) and network ownership transfers (`langatectl owner transfer`) open the Langate UI and return `user_action_required`; agents must not operate those dialogs for the user.
 
 ## AI Agent & CLI Reference (`langatectl`)

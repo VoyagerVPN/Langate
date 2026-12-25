@@ -37,7 +37,7 @@ Saved networks appear on the left with each member's ping and virtual IP. Closin
 
 Open **+ → Create a network on my VPS**, choose a network name, and enter the SSH details from your hosting provider. Langate configures the server and returns an invitation to share.
 
-You need an x86-64 VPS running Debian 12 or Ubuntu 24.04 with SSH administrator access (`root` or passwordless `sudo`). No custom domain is required. See the [server guide](server/README.md) for ports, NAT forwarding, and provider HTTPS proxies.
+You need a Linux VPS (`x86_64` or `aarch64`) with `systemd` and SSH administrator access (`root` or passwordless `sudo`) — no Python or custom domain required. See the [server guide](server/README.md) for ports, NAT forwarding, and provider HTTPS proxies.
 
 <img src="assets/readme/vps-setup.png" width="340" alt="Langate VPS access dialog for creating a self-hosted network">
 
