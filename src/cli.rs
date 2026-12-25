@@ -131,7 +131,7 @@ fn execute(args: &[&str]) -> io::Result<Value> {
     if let ["ssh", "status", ip] = args {
         let ip = ip.parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Expected a member IPv4 address"))?;
         let status = settings::ssh_requests::status(&settings::path()?, ip)?;
-        return Ok(json!({"ok":true,"source":"uplink","data":status}));
+        return Ok(json!({"ok":true,"source":"langate","data":status}));
     }
     if matches!(args.first(), Some(&("member" | "network" | "ssh" | "owner"))) || matches!(args, ["invite", _]) {
         return cli_network::execute(&settings::path()?, args);

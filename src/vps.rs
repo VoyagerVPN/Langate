@@ -10,14 +10,14 @@ use std::{
 };
 
 // Только фиксированные проверки. Адрес, имя пользователя и пути не попадают в удалённую оболочку.
-const PROBE: &str = r#"printf 'uplink-vps-v1\n'
+const PROBE: &str = r#"printf 'langate-vps-v1\n'
 uname -s
 uname -m
 if [ "$(cat /proc/1/comm 2>/dev/null)" = systemd ]; then echo yes; else echo no; fi
 if [ -c /dev/net/tun ]; then echo yes; else echo no; fi
 if command -v python3 >/dev/null 2>&1; then echo yes; else echo no; fi
 if [ "$(id -u)" = 0 ]; then echo root; elif sudo -n true >/dev/null 2>&1; then echo sudo; else echo none; fi
-if [ -d /var/lib/uplink-engine ]; then echo yes; else echo no; fi"#;
+if [ -d /var/lib/langate-engine ] || [ -d /var/lib/uplink-engine ]; then echo yes; else echo no; fi"#;
 
 pub struct Target {
     address: Ipv4Addr,
@@ -183,7 +183,7 @@ fn parse_report(reply: &str) -> io::Result<Value> {
         )
     };
     let [
-        "uplink-vps-v1",
+        "langate-vps-v1",
         os,
         arch,
         systemd,

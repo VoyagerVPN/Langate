@@ -938,7 +938,7 @@ msgid "The VPS requires systemd"
 msgstr "Для установки нужен VPS с systemd."
 
 msgctxt "native"
-msgid "Existing unmanaged Uplink instance; installation stopped"
+msgid "Existing unmanaged Langate instance; installation stopped"
 msgstr "На VPS есть другая установка Langate. Установка остановлена."
 
 msgctxt "native"
@@ -1289,7 +1289,7 @@ msgid "This VPS does not serve the selected network address"
 msgstr "На этом VPS нет инстанса с адресом выбранной сети."
 
 msgctxt "native"
-msgid "The Uplink services did not pass the health check"
+msgid "The Langate services did not pass the health check"
 msgstr "Службы Langate не прошли проверку после запуска."
 
 msgctxt "native"

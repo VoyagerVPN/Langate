@@ -26,7 +26,9 @@ fn report(error: &dyn std::fmt::Display) {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    if let Some(password) = std::env::var_os("UPLINK_SSH_ASKPASS") {
+    if let Some(password) = std::env::var_os("LANGATE_SSH_ASKPASS")
+        .or_else(|| std::env::var_os("UPLINK_SSH_ASKPASS"))
+    {
         if std::env::args()
             .nth(1)
             .is_some_and(|p| p.trim_end().ends_with("password:"))
@@ -91,6 +93,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         create(control::scoped_name("Local\\Langate.Room.Activate.v2").as_ptr())?;
     let background = args.first().is_some_and(|arg| arg == "--background");
     if !existing {
+        let _ = settings::migrate_legacy_profile();
         settings::start_session(&settings::path()?)?;
     }
     if join {

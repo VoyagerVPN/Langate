@@ -652,7 +652,7 @@ fn listen_with(
     } else {
         step(
             "prepare user SSH folder",
-            tempfile::Builder::new().prefix("uplink-ssh-").tempdir(),
+            tempfile::Builder::new().prefix("langate-ssh-").tempdir(),
         )?
     };
     step(
@@ -734,7 +734,7 @@ fn issue_grant(spec: &HostSpec, openssh: &Path, directory: &Path) -> io::Result<
     let mut sign = ssh_command(openssh, "ssh-keygen.exe");
     sign.args(["-q", "-s"])
         .arg(&authority)
-        .args(["-I", "Uplink", "-n", &login]);
+        .args(["-I", "Langate", "-n", &login]);
     if spec.seconds != 0 {
         sign.args(["-V", &format!("-30s:+{}s", spec.seconds)]);
     }

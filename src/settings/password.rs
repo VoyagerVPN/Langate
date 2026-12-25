@@ -74,6 +74,13 @@ pub(super) fn seal(network: &str, password: &str) -> io::Result<String> {
 }
 
 pub(super) fn open(network: &str, sealed: &str) -> io::Result<String> {
-    unprotect(network, sealed)
-        .map_err(|_| io::Error::other("Could not read the password saved on this PC."))
+    if let Ok(plain) = unprotect(network, sealed) {
+        return Ok(plain);
+    }
+    if let Some(rest) = network.strip_prefix("langate://")
+        && let Ok(plain) = unprotect(&format!("uplink://{rest}"), sealed)
+    {
+        return Ok(plain);
+    }
+    Err(io::Error::other("Could not read the password saved on this PC."))
 }

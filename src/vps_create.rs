@@ -252,12 +252,12 @@ fn connection(c: &Creation, pin: &Path) -> io::Result<Child> {
             "-o", "PubkeyAuthentication=no",
         ])
         .env("SSH_ASKPASS_REQUIRE", "force")
-        .env("DISPLAY", "uplink")
+        .env("DISPLAY", "langate")
         .env(
             "SSH_ASKPASS",
             std::env::current_exe()?.with_file_name("langate.exe"),
         )
-        .env("UPLINK_SSH_ASKPASS", &c.password);
+        .env("LANGATE_SSH_ASKPASS", &c.password);
     } else {
         cmd.args(["-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-i"])
             .arg(&c.identity);

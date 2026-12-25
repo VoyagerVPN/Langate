@@ -128,7 +128,8 @@ pub(super) fn bind_network(window: &RoomWindow, prefs: Rc<PathBuf>) {
                 let net = ui.global::<NetworkUi>();
                 if generation.load(std::sync::atomic::Ordering::Relaxed) != request
                     || net.get_modal() != "invite"
-                    || ui.get_invite_url().as_str() != live.key()
+                    || (ui.get_invite_url().as_str() != live.key()
+                        && ui.get_invite_url().as_str() != live.legacy_key())
                 {
                     return;
                 }

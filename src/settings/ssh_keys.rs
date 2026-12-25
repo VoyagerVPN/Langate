@@ -254,6 +254,28 @@ fn ensure(root: &Path, file: &str) -> io::Result<String> {
     public_key(&destination)
 }
 
+fn migrate_legacy_key_from(root: &Path, source: &Path, destination: &Path) -> io::Result<()> {
+    create_dir(root.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    create_dir(root)?;
+    restrict(root, true)?;
+    let staged = tempfile::Builder::new()
+        .prefix(".key-")
+        .rand_bytes(16)
+        .tempdir_in(root)?;
+    let identity = staged.path().join("identity");
+    fs::copy(source, &identity)?;
+    restrict(&identity, false)?;
+    match fs::hard_link(&identity, destination) {
+        Ok(()) => Ok(()),
+        Err(error)
+            if error.kind() == io::ErrorKind::AlreadyExists && regular(destination, false)? =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
 fn migrate_legacy_key_at(home: &Path, root: &Path, file: &str) -> io::Result<()> {
     if !root
         .file_name()
@@ -270,32 +292,38 @@ fn migrate_legacy_key_at(home: &Path, root: &Path, file: &str) -> io::Result<()>
     if !regular(&legacy_root, true).unwrap_or(false) || !regular(&legacy, false).unwrap_or(false) {
         return Ok(());
     }
-    create_dir(root.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
-    create_dir(root)?;
-    restrict(root, true)?;
-    let staged = tempfile::Builder::new()
-        .prefix(".key-")
-        .rand_bytes(16)
-        .tempdir_in(root)?;
-    let identity = staged.path().join("identity");
-    fs::copy(&legacy, &identity)?;
-    restrict(&identity, false)?;
-    match fs::hard_link(&identity, &destination) {
-        Ok(()) => Ok(()),
-        Err(error)
-            if error.kind() == io::ErrorKind::AlreadyExists && regular(&destination, false)? =>
-        {
-            Ok(())
+    migrate_legacy_key_from(root, &legacy, &destination)
+}
+
+fn migrate_legacy_network_key(home: &Path, root: &Path, network: &str, own: &str, peer: &str) -> io::Result<String> {
+    let slot = filename(network, own, peer);
+    migrate_legacy_key_at(home, root, &slot)?;
+    let destination = root.join(&slot);
+    if !regular(&destination, false)?
+        && let Some(rest) = network.strip_prefix("langate://")
+    {
+        let legacy_slot = filename(&format!("uplink://{rest}"), own, peer);
+        let candidates = [
+            root.join(&legacy_slot),
+            home.join(".ssh").join("uplink").join(&legacy_slot),
+        ];
+        for candidate in candidates {
+            if let Some(parent) = candidate.parent()
+                && regular(parent, true).unwrap_or(false)
+                && regular(&candidate, false).unwrap_or(false)
+            {
+                migrate_legacy_key_from(root, &candidate, &destination)?;
+                break;
+            }
         }
-        Err(error) => Err(error),
     }
+    Ok(slot)
 }
 
 pub(super) fn for_request(network: &str, own: &str, peer: &str) -> io::Result<String> {
     let home = profile()?;
     let root = location(&home)?;
-    let slot = filename(network, own, peer);
-    migrate_legacy_key_at(&home, &root, &slot)?;
+    let slot = migrate_legacy_network_key(&home, &root, network, own, peer)?;
     ensure(&root, &slot)
 }
 
@@ -357,8 +385,7 @@ fn checked_connection(
     let grant = request.grant.as_ref().ok_or(io::ErrorKind::InvalidData)?;
     let home = profile()?;
     let root = location(&home)?;
-    let slot = filename(&live.key(), &live.node, &peer.node);
-    migrate_legacy_key_at(&home, &root, &slot)?;
+    let slot = migrate_legacy_network_key(&home, &root, &live.key(), &live.node, &peer.node)?;
     let key = root.join(&slot);
     let public = request.public_key.as_deref().ok_or(io::ErrorKind::InvalidData)?;
     if !regular(&root, true)? || !regular(&key, false)? || public_key(&key)? != public {

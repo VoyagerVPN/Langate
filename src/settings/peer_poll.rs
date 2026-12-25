@@ -101,7 +101,11 @@ pub(super) fn poll_with(
         return Ok(false);
     }
     let mut changed = false;
-    for net in collect_rooms(&prefs, true)?.into_iter().filter_map(|room| room.live) {
+    for room in collect_rooms(&prefs, true)? {
+        let Some(net) = room.live else {
+            continue;
+        };
+        let key = room.url;
         if net.availability.membership_gone() || net.rows.is_empty() {
             continue;
         }
@@ -132,7 +136,6 @@ pub(super) fn poll_with(
         if readings.is_empty() {
             continue;
         }
-        let key = net.key();
         let raw = &prefs["live"][&key];
         let raw_session = raw["session"].clone();
         let raw_session_dpapi = raw["session_dpapi"].clone();
@@ -254,7 +257,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("prefs.json");
-        let url = "uplink://example.org/networks/1234";
+        let url = "langate://example.org/networks/1234";
         let network = json!({
             "host": "example.org", "id": "1234", "name": "Test", "node": "me",
             "session": "", "session_dpapi": "not-valid-dpapi",
@@ -299,7 +302,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("prefs.json");
-        let url = "uplink://example.org/networks/1234";
+        let url = "langate://example.org/networks/1234";
         for availability in ["unreachable", "sync_failed"] {
             let network = json!({
                 "host": "example.org", "id": "1234", "name": "Test", "node": "me",
@@ -329,7 +332,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("prefs.json");
-        let url = "uplink://example.org/networks/1234";
+        let url = "langate://example.org/networks/1234";
         for field in ["id", "node", "own_ip", "session", "session_dpapi"] {
             let base = if field == "session" {
                 json!({

@@ -213,7 +213,7 @@ pub(crate) fn confirm_restore(
     grant: &SshGrant,
 ) -> io::Result<()> {
     let live = membership(&watch.prefs, &watch.network)?;
-    if live.key() != watch.network {
+    if live.key() != watch.network && live.legacy_key() != watch.network {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let nick = live
@@ -413,7 +413,7 @@ fn scoped_status(path: &Path, target: PeerTarget<'_>) -> io::Result<PeerSshStatu
     let Some(live) = membership else {
         return Ok(result);
     };
-    if live.key() != *key {
+    if live.key() != *key && live.legacy_key() != *key {
         return Err(io::Error::other("Invalid saved network"));
     }
     let connected = prefs["power"] != false && live.availability == crate::transport::Availability::Available
@@ -507,8 +507,8 @@ fn clear_key(path: &Path, live: &Membership, request: &SshRequest) {
             "cancelled" | "rejected" | "revoked" | "expired"
         )
         && let Some(public_key) = &request.public_key
-        && let Err(error) =
-            ssh_keys::forget(&live.key(), &live.node, &request.recipient, public_key)
+        && let Err(error) = ssh_keys::forget(&live.key(), &live.node, &request.recipient, public_key)
+            .and_then(|_| ssh_keys::forget(&live.legacy_key(), &live.node, &request.recipient, public_key))
     {
         diagnostics::failure(path, "remove_ssh_request_key", format_args!(""), &error);
     }

@@ -167,7 +167,7 @@ impl Capture {
         let delivery = capture.delivery.clone();
         capture.worker = Some(
             thread::Builder::new()
-                .name("uplink-discovery".into())
+                .name("langate-discovery".into())
                 .spawn(move || {
                     let mut buf = vec![0; 65535];
                     let mut addr = Address::default();

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 fn saved_password_reopens_only_for_the_current_network_revision_and_manager() {
     let dir = tempfile::tempdir().unwrap();
     let profile = dir.path().join("prefs.json");
-    let url = "uplink://sample.example/networks/1234";
+    let url = "langate://sample.example/networks/1234";
     let secret = "тестовый пароль";
     let live = serde_json::json!({
         "host":"sample.example", "id":"1234", "node":"alice", "name":"Example", "session":"fixture",
@@ -179,14 +179,26 @@ fn modify(
 
 pub fn network_password(path: &Path, url: &str) -> io::Result<String> {
     let prefs = read(path)?;
-    let entry = &prefs["saved_passwords"][url];
+    let alt = url
+        .strip_prefix("uplink://")
+        .map(|rest| format!("langate://{rest}"));
+    let active_url = if prefs["saved_passwords"][url].is_object() {
+        url
+    } else if let Some(ref next) = alt
+        && prefs["saved_passwords"][next.as_str()].is_object()
+    {
+        next.as_str()
+    } else {
+        url
+    };
+    let entry = &prefs["saved_passwords"][active_url];
     let Some(sealed) = entry["sealed"].as_str() else {
         return Ok(String::new());
     };
-    if !saved_urls(&prefs)?.contains(&url) {
+    if !saved_urls(&prefs)?.contains(&active_url) {
         return Ok(String::new());
     }
-    let room = room_info(&prefs, url);
+    let room = room_info(&prefs, active_url);
     if !room.manages() {
         return Ok(String::new());
     }
@@ -196,7 +208,7 @@ pub fn network_password(path: &Path, url: &str) -> io::Result<String> {
     if !methods.password || methods.password_revision.as_deref() != entry["revision"].as_str() {
         return Ok(String::new());
     }
-    super::password::open(url, sealed)
+    super::password::open(active_url, sealed)
 }
 
 fn store_network_password(

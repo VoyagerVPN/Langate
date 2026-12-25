@@ -454,7 +454,7 @@ pub(crate) fn peer_ping(source: &str, destination: &str) -> Result<u32, PingErro
     {
         return Err(PingError::Address);
     }
-    let payload = b"Uplink";
+    let payload = b"Langate";
     let mut buffer = [0usize; 16];
     // Буфер выровнен для ICMP_ECHO_REPLY и остаётся жив до завершения синхронного вызова.
     unsafe {
@@ -499,6 +499,10 @@ impl Membership {
     }
 
     pub fn key(&self) -> String {
+        format!("langate://{}/networks/{}", self.host, self.id)
+    }
+
+    pub fn legacy_key(&self) -> String {
         format!("uplink://{}/networks/{}", self.host, self.id)
     }
     pub fn enroll(
@@ -515,7 +519,7 @@ impl Membership {
         } else {
             post(&self.host, "redeem", json!({"token":token, "session":self.session, "nick":nick}))?
         };
-        join_log::operation("configure_uplink_adapter");
+        join_log::operation("configure_langate_adapter");
         let p2p = crate::settings::options(prefs).map(|o| o.p2p).unwrap_or(true);
         let ip = self.install_grant(&grant, p2p)?;
         progress(crate::settings::JoinStage::Address);

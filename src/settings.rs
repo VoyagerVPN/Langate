@@ -19,6 +19,34 @@ use std::{
     path::{Path, PathBuf},
 };
 
+fn migrate_legacy_prefs_dir(legacy_dir: &Path, primary_dir: &Path) -> bool {
+    if !legacy_dir.join("prefs.json").exists() || primary_dir.join("prefs.json").exists() {
+        return false;
+    }
+    let primary_empty = !primary_dir.exists()
+        || fs::read_dir(primary_dir)
+            .map(|mut entries| entries.next().is_none())
+            .unwrap_or(false);
+    if !primary_empty {
+        return false;
+    }
+    if primary_dir.exists() && fs::remove_dir(primary_dir).is_err() {
+        return false;
+    }
+    fs::rename(legacy_dir, primary_dir).is_ok()
+}
+
+pub fn migrate_legacy_profile() -> io::Result<()> {
+    let root = std::env::var_os("LANGATE_PREFS_DIR")
+        .or_else(|| std::env::var_os("UPLINK_PREFS_DIR"))
+        .or_else(|| std::env::var_os("RUNE_PREFS_DIR"))
+        .or_else(|| std::env::var_os("APPDATA"))
+        .ok_or_else(|| io::Error::other("Settings directory unavailable"))?;
+    let root = PathBuf::from(root);
+    let _ = migrate_legacy_prefs_dir(&root.join("Uplink"), &root.join("Langate"));
+    Ok(())
+}
+
 pub fn path() -> io::Result<PathBuf> {
     let root = std::env::var_os("LANGATE_PREFS_DIR")
         .or_else(|| std::env::var_os("UPLINK_PREFS_DIR"))
@@ -201,7 +229,7 @@ fn collect_rooms(prefs: &Value, redact_session: bool) -> io::Result<Vec<Room>> {
             };
             let live = if crate::invite::canonical(url).is_none() {
                 let membership = parsed_live?;
-                if membership.key() != url {
+                if membership.key() != url && membership.legacy_key() != url {
                     return Err(io::Error::other("Invalid saved network"));
                 }
                 Some(membership)
@@ -275,8 +303,11 @@ fn refresh_transport_with(
     let enabled = options_from(&prefs)?.enabled;
     let started = prefs["adapter_started_at"].as_u64();
     let nick = nickname_from(&prefs, &crate::peers::windows_name());
-    for mut live in rooms(path)?.into_iter().filter_map(|room| room.live) {
-        let key = live.key();
+    for room in rooms(path)? {
+        let Some(mut live) = room.live else {
+            continue;
+        };
+        let key = room.url;
         let before = serde_json::to_value(&live)?;
         let joined_nick = live.rows.iter().find(|row| row.node == live.node)
             .map_or(nick.as_str(), |row| row.nick.as_str()).to_owned();
@@ -973,6 +1004,7 @@ fn update_mode(
     };
     change(&mut value)?;
     if let Some(sessions) = sessions {
+        membership_sessions::migrate_legacy_room_keys(&mut value);
         sessions.encrypt(&mut value)?;
     }
 
@@ -991,7 +1023,7 @@ mod tests {
     fn peer_poll_recovers_after_timeout_and_records_both_attempts() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("prefs.json");
-        let url = "uplink://example.org/networks/1234";
+        let url = "langate://example.org/networks/1234";
         let network = serde_json::json!({"host":"example.org","id":"1234","name":"Test","node":"me",
             "session":"private-secret","own_ip":"10.1.2.3","availability":"unreachable","rows":[
                 {"node":"me","nick":"A","ip":"10.1.2.3","present":true,"ping_ms":37},
@@ -1025,9 +1057,9 @@ mod tests {
     fn rooms_public_and_ui_snapshot_skip_dpapi_and_redact_sessions() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("prefs.json");
-        let plain_url = "uplink://example.org/networks/plain";
-        let dpapi_url = "uplink://example.org/networks/dpapi";
-        let legacy_url = "uplink://example.org/networks/legacy";
+        let plain_url = "langate://example.org/networks/plain";
+        let dpapi_url = "langate://example.org/networks/dpapi";
+        let legacy_url = "langate://example.org/networks/legacy";
         let prefs = serde_json::json!({
             "nickname": "Mira",
             "language": "en",
@@ -1064,8 +1096,8 @@ mod tests {
     fn room_name_apply_power_and_refresh_precheck_skip_dpapi() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("prefs.json");
-        let dpapi_url = "uplink://example.org/networks/dpapi";
-        let legacy_url = "uplink://example.org/networks/legacy";
+        let dpapi_url = "langate://example.org/networks/dpapi";
+        let legacy_url = "langate://example.org/networks/legacy";
 
         let sealed_live = serde_json::json!({
             "host": "example.org", "id": "dpapi", "name": "Sealed", "node": "me",
@@ -1224,7 +1256,7 @@ mod tests {
     fn startup_service_failure_reaches_the_ui_and_keeps_the_retry() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("prefs.json");
-        let url = "uplink://example.org/networks/1234";
+        let url = "langate://example.org/networks/1234";
         let live = serde_json::json!({"host":"example.org","id":"1234","node":"me",
             "name":"Test","session":"private-token","health":"critical"});
         fs::write(&path, serde_json::json!({"rooms":[url],"live":{(url):live}}).to_string()).unwrap();
@@ -1275,7 +1307,7 @@ mod tests {
     fn legacy_membership_session_is_protected_on_startup_and_survives_reopen() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("prefs.json");
-        let url = "uplink://example.org/networks/1234";
+        let url = "langate://example.org/networks/1234";
         let live = serde_json::json!({"host":"example.org","id":"1234","node":"me",
             "name":"Test","session":"private-membership-token"});
         let prefs = serde_json::json!({"power":false,"rooms":[url],"live":{(url):live}});
@@ -1297,7 +1329,7 @@ mod tests {
     fn upgrade_protects_incomplete_joins_and_keeps_the_legacy_room_shape() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("prefs.json");
-        let url = "uplink://example.org/networks/1234";
+        let url = "langate://example.org/networks/1234";
         let member = serde_json::json!({"host":"example.org","id":"1234","node":"me",
             "name":"Test","session":"private-saved-token"});
         let mut pending = member.clone();
@@ -1320,8 +1352,8 @@ mod tests {
     fn a_copied_membership_envelope_is_not_accepted_for_another_network() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("prefs.json");
-        let source = "uplink://example.org/networks/1234";
-        let target = "uplink://example.org/networks/4321";
+        let source = "langate://example.org/networks/1234";
+        let target = "langate://example.org/networks/4321";
         let live = serde_json::json!({"host":"example.org","id":"1234","node":"me",
             "name":"Test","session":"original-token"});
         let mut prefs = serde_json::json!({"power":false,"rooms":[source],"live":{(source):live}});
@@ -1493,6 +1525,91 @@ mod tests {
         save(&path, true).unwrap();
         assert!(load(&path).unwrap());
     }
+
+    #[test]
+    fn legacy_uplink_profile_directory_migrates_atomically_to_langate() {
+        let root = tempfile::tempdir().unwrap();
+        let legacy_dir = root.path().join("Uplink");
+        let primary_dir = root.path().join("Langate");
+        fs::create_dir_all(&legacy_dir).unwrap();
+        fs::write(legacy_dir.join("prefs.json"), r#"{"nickname":"Mira"}"#).unwrap();
+
+        assert!(migrate_legacy_prefs_dir(&legacy_dir, &primary_dir));
+        assert!(!legacy_dir.exists());
+        assert_eq!(
+            fs::read_to_string(primary_dir.join("prefs.json")).unwrap(),
+            r#"{"nickname":"Mira"}"#
+        );
+    }
+
+    #[test]
+    fn legacy_uplink_room_keys_and_dpapi_secrets_migrate_to_langate() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let old_url = "uplink://example.org/networks/1234";
+        let new_url = "langate://example.org/networks/1234";
+        let old_session = password::protect(&format!("uplink-membership:{old_url}"), "tok-secret").unwrap();
+        let old_pw = password::protect(old_url, "room-pass").unwrap();
+        let old_vps = password::protect("uplink:vps-access:example.org", r#"{"ip":"1.2.3.4"}"#).unwrap();
+
+        fs::write(
+            &path,
+            serde_json::json!({
+                "rooms": [old_url],
+                "live": {
+                    (old_url): {
+                        "host": "example.org",
+                        "id": "1234",
+                        "name": "LegacyRoom",
+                        "node": "me",
+                        "session": "",
+                        "session_dpapi": old_session,
+                        "own_ip": "10.1.2.3",
+                        "methods": { "link": true, "qr": false, "password": true, "password_revision": "rev1" },
+                        "rows": [{ "node": "me", "nick": "Ranazy", "ip": "10.1.2.3", "role": "owner", "present": true }]
+                    }
+                },
+                "saved_passwords": {
+                    (old_url): { "sealed": old_pw, "revision": "rev1" }
+                },
+                "vps_access": {
+                    "example.org": old_vps
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        // Read-only public load succeeds BEFORE migration.
+        assert_eq!(rooms_public(&path).unwrap()[0].name, "LegacyRoom");
+        assert!(membership_sessions::needs_migration(&read_raw(&path).unwrap()));
+
+        // Running update() migrates keys + re-seals all DPAPI entries under langate-* contexts!
+        update(&path, |_| Ok(())).unwrap();
+        let raw = read_raw(&path).unwrap();
+        assert!(!membership_sessions::needs_migration(&raw));
+        assert_eq!(raw["rooms"], serde_json::json!([new_url]));
+        assert!(raw["live"][old_url].is_null());
+        assert!(raw["live"][new_url].is_object());
+        assert!(raw["saved_passwords"][old_url].is_null());
+        assert!(raw["saved_passwords"][new_url].is_object());
+
+        // Verify all secrets decrypt using ONLY the new langate contexts!
+        let new_session_sealed = raw["live"][new_url]["session_dpapi"].as_str().unwrap();
+        assert_eq!(
+            password::unprotect(&format!("langate-membership:{new_url}"), new_session_sealed).unwrap(),
+            "tok-secret"
+        );
+        let new_pw_sealed = raw["saved_passwords"][new_url]["sealed"].as_str().unwrap();
+        assert_eq!(password::unprotect(new_url, new_pw_sealed).unwrap(), "room-pass");
+        let new_vps_sealed = raw["vps_access"]["example.org"].as_str().unwrap();
+        assert_eq!(
+            password::unprotect("langate:vps-access:example.org", new_vps_sealed).unwrap(),
+            r#"{"ip":"1.2.3.4"}"#
+        );
+        assert_eq!(network_password(&path, new_url).unwrap(), "room-pass");
+        assert_eq!(load_vps_access(&path, "example.org").unwrap(), r#"{"ip":"1.2.3.4"}"#);
+    }
 }
 #[cfg(test)]
 mod nickname_tests {
@@ -1563,6 +1680,10 @@ pub(crate) fn finish_creation(
 }
 
 fn vps_access_context(host: &str) -> String {
+    format!("langate:vps-access:{}", host.to_ascii_lowercase())
+}
+
+fn legacy_vps_access_context(host: &str) -> String {
     format!("uplink:vps-access:{}", host.to_ascii_lowercase())
 }
 
@@ -1577,6 +1698,7 @@ pub(crate) fn load_vps_access(path: &Path, host: &str) -> io::Result<String> {
         .as_str()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "SSH access is not saved on this PC."))?;
     password::unprotect(&vps_access_context(host), sealed)
+        .or_else(|_| password::unprotect(&legacy_vps_access_context(host), sealed))
         .map_err(|_| io::Error::other("Could not read SSH access saved on this PC."))
 }
 

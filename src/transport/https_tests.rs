@@ -14,72 +14,177 @@ thread_local! {
 }
 
 pub(crate) struct SshTestServer {
-    child: std::process::Child,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    addr: std::net::SocketAddr,
+    thread: Option<std::thread::JoinHandle<()>>,
     _files: tempfile::TempDir,
 }
 
 impl Drop for SshTestServer {
     fn drop(&mut self) {
         TEST_CA.set(None);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = std::net::TcpStream::connect(self.addr);
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
+        }
     }
 }
 
 pub(crate) fn ssh_test_server() -> (SshTestServer, [Membership; 2]) {
-    use std::{os::windows::process::CommandExt, process::{Command, Stdio}};
-    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-    let files = tempfile::tempdir().unwrap();
-    let ca_key = KeyPair::generate().unwrap();
-    let mut params = CertificateParams::default();
-    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    params.distinguished_name.push(rcgen::DnType::CommonName, "Uplink SSH test CA");
-    let ca = params.self_signed(&ca_key).unwrap();
-    let issuer = Issuer::from_params(&params, ca_key);
-    let key = KeyPair::generate().unwrap();
-    let leaf = CertificateParams::new(vec!["127.0.0.1".into()]).unwrap()
-        .signed_by(&key, &issuer).unwrap();
-    let root = files.path().join("ca.pem");
-    fs::write(&root, ca.pem()).unwrap();
-    fs::write(files.path().join("certificate.pem"), leaf.pem()).unwrap();
-    fs::write(files.path().join("key.pem"), key.serialize_pem()).unwrap();
-    TEST_CA.set(Some(root));
-    let script = r#"
-import json, secrets, ssl, sys
-from pathlib import Path
-import client_api
-from membership import Networks
-from test_membership import Keys
+    use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
 
-root = Path(sys.argv[1])
-api = Networks(root / "members.sqlite", Keys())
-client_api.networks = lambda: api
-client_api.MAINTENANCE = root / "maintenance"
-network = secrets.token_hex(16)
-api.create_group(network, {"name": "SSH roundtrip"})
-members = []
-for nickname in ("Alice", "Bob"):
-    session = secrets.token_hex(32)
-    member = api.redeem(api.issue(network), session, nickname)
-    members.append(dict(name=nickname, id=network, session=session, node=member["node"]))
-with client_api.ClientServer(("127.0.0.1", 0), client_api.ClientRequest) as server:
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(root / "certificate.pem", root / "key.pem")
-    server.socket = context.wrap_socket(server.socket, server_side=True)
-    for member in members:
-        member["host"] = "127.0.0.1:" + str(server.server_port)
-    print(json.dumps(members), flush=True)
-    server.serve_forever()
-"#;
-    let child = Command::new("python.exe").args(["-B", "-u", "-c", script])
-        .arg(files.path()).current_dir(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("server"))
-        .stdin(Stdio::null()).stdout(Stdio::piped()).creation_flags(CREATE_NO_WINDOW)
-        .spawn().unwrap();
-    let mut server = SshTestServer { child, _files: files };
-    let mut line = String::new();
-    BufReader::new(server.child.stdout.take().unwrap()).read_line(&mut line).unwrap();
-    let clients = serde_json::from_str(&line).unwrap();
-    (server, clients)
+    let (tls, files) = test_tls();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let host = format!("127.0.0.1:{}", addr.port());
+    let network = "0123456789abcdef0123456789abcdef".to_owned();
+    let clients: [Membership; 2] = serde_json::from_value(json!([
+        {
+            "host": host,
+            "id": network,
+            "name": "Alice",
+            "session": "a".repeat(64),
+            "node": "aaaaaaaaaa"
+        },
+        {
+            "host": host,
+            "id": network,
+            "name": "Bob",
+            "session": "b".repeat(64),
+            "node": "bbbbbbbbbb"
+        }
+    ]))
+    .unwrap();
+
+    struct State {
+        requests: Vec<Value>,
+        seq: u64,
+    }
+    let state = Arc::new(Mutex::new(State { requests: Vec::new(), seq: 0 }));
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_bg = stop.clone();
+    let net_id = network.clone();
+    let thread = std::thread::spawn(move || {
+        for incoming in listener.incoming() {
+            if stop_bg.load(Ordering::SeqCst) {
+                break;
+            }
+            let Ok(socket) = incoming else { continue };
+            let mut stream = BufReader::new(StreamOwned::new(
+                ServerConnection::new(tls.clone()).unwrap(),
+                socket,
+            ));
+            loop {
+                let mut req_line = String::new();
+                if stream.read_line(&mut req_line).unwrap_or(0) == 0 {
+                    break;
+                }
+                let path = req_line.split_whitespace().nth(1).unwrap_or("").to_owned();
+                let mut content_len = 0usize;
+                loop {
+                    let mut h = String::new();
+                    if stream.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" || h == "\n" {
+                        break;
+                    }
+                    if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+                        content_len = v.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut body = vec![0u8; content_len];
+                if content_len > 0 && stream.read_exact(&mut body).is_err() {
+                    break;
+                }
+                let req_json: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
+                let session = req_json["session"].as_str().unwrap_or("");
+                let caller_node = if session == "a".repeat(64) {
+                    "aaaaaaaaaa"
+                } else if session == "b".repeat(64) {
+                    "bbbbbbbbbb"
+                } else {
+                    ""
+                };
+
+                let (status, payload) = match path.as_str() {
+                    "/v1/ping" => (200, json!({"server_revision": 9})),
+                    "/v1/sync" => {
+                        let st = state.lock().unwrap();
+                        let mut resp = json!({
+                            "id": net_id,
+                            "name": "SSH roundtrip",
+                            "server_revision": 9,
+                            "methods": {"link": true, "qr": false, "password": false},
+                            "members": [
+                                {"node": "aaaaaaaaaa", "ip": "10.117.0.2", "nick": "Alice", "role": "owner", "present": true},
+                                {"node": "bbbbbbbbbb", "ip": "10.117.0.3", "nick": "Bob", "role": "member", "present": true}
+                            ]
+                        });
+                        if req_json["ssh_requests"] == true {
+                            resp["ssh_key_requests"] = true.into();
+                            resp["ssh_requests"] = Value::Array(st.requests.clone());
+                            resp["ssh_history"] = json!([]);
+                        }
+                        (200, resp)
+                    }
+                    "/v1/ssh/request" => {
+                        let mut st = state.lock().unwrap();
+                        st.seq += 1;
+                        let req_obj = json!({
+                            "id": format!("{:032x}", st.seq),
+                            "requester": caller_node,
+                            "recipient": req_json["recipient"],
+                            "state": "pending",
+                            "occurred_at": 1700000000 + st.seq,
+                            "public_key": req_json["public_key"],
+                        });
+                        st.requests.push(req_obj.clone());
+                        (200, req_obj)
+                    }
+                    "/v1/ssh/respond" => {
+                        let mut st = state.lock().unwrap();
+                        let id = req_json["id"].as_str().unwrap_or("");
+                        let decision = req_json["decision"].as_str().unwrap_or("");
+                        let next_state = match decision {
+                            "approve" => "granted",
+                            "reject" => "rejected",
+                            "cancel" => "cancelled",
+                            "revoke" => "revoked",
+                            _ => decision,
+                        };
+                        if let Some(entry) = st.requests.iter_mut().find(|r| r["id"] == id) {
+                            entry["state"] = next_state.into();
+                            if decision == "approve" {
+                                entry["grant"] = req_json["grant"].clone();
+                            } else {
+                                entry.as_object_mut().unwrap().remove("grant");
+                            }
+                            (200, entry.clone())
+                        } else {
+                            (404, json!({"error": "SSH request not found"}))
+                        }
+                    }
+                    _ => (404, json!({"error": "Not found"})),
+                };
+                let encoded = payload.to_string();
+                let wire = format!(
+                    "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{encoded}",
+                    encoded.len()
+                );
+                let _ = stream.get_mut().write_all(wire.as_bytes());
+                let _ = stream.get_mut().flush();
+                break;
+            }
+        }
+    });
+    (
+        SshTestServer {
+            stop,
+            addr,
+            thread: Some(thread),
+            _files: files,
+        },
+        clients,
+    )
 }
 
 pub(crate) fn ssh_test_status(client: &Membership) -> Vec<SshRequest> {
@@ -132,7 +237,7 @@ fn test_tls() -> (Arc<ServerConfig>, tempfile::TempDir) {
     params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     params
         .distinguished_name
-        .push(rcgen::DnType::CommonName, "Uplink test root");
+        .push(rcgen::DnType::CommonName, "Langate test root");
     let ca = params.self_signed(&ca_key).unwrap();
     let issuer = Issuer::from_params(&params, ca_key);
     let key = KeyPair::generate().unwrap();
@@ -362,7 +467,7 @@ fn a_rejected_password_change_preserves_the_last_accepted_secret() {
         }
     });
     let path = dir.path().join("prefs.json");
-    let url = format!("uplink://{host}/networks/abcd");
+    let url = format!("langate://{host}/networks/abcd");
     let live = json!({"id":"abcd","transport":"local-fixture","host":host,"name":"Lab","node":"owner","session":"fixture",
         "rows":[{"node":"owner","nick":"Owner","role":"owner","present":true,"ip":"10.0.0.1"}],
         "methods":{"link":true,"qr":false,"password":false}});
