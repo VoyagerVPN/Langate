@@ -1,0 +1,35 @@
+FROM rust:1.97.1-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        musl-tools \
+        protobuf-compiler \
+        libprotobuf-dev \
+        pkg-config \
+        file \
+        binutils \
+        bzip2 \
+        xz-utils \
+        curl \
+        ca-certificates \
+        git \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Bootlin official aarch64-musl GCC cross-toolchain for 100% static ARM64 musl builds.
+RUN mkdir -p /opt/aarch64-musl \
+    && curl -fsSL "https://toolchains.bootlin.com/downloads/releases/toolchains/aarch64/tarballs/aarch64--musl--stable-2025.08-1.tar.xz" \
+       | tar -xJf - --strip-components=1 -C /opt/aarch64-musl \
+    && /opt/aarch64-musl/relocate-sdk.sh
+
+ENV PATH="/opt/aarch64-musl/bin:${PATH}"
+
+RUN rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+
+ENV CC_x86_64_unknown_linux_musl=musl-gcc \
+    AR_x86_64_unknown_linux_musl=ar \
+    CC_aarch64_unknown_linux_musl=aarch64-linux-gcc \
+    AR_aarch64_unknown_linux_musl=aarch64-linux-ar \
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-gcc
+
+WORKDIR /work

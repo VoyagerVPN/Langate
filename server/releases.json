@@ -1,0 +1,11 @@
+{
+    "revision":  8,
+    "x86_64":  {
+                   "url":  "https://github.com/VoyagerVPN/Langate/releases/download/server-r8/langate-server-linux-x86_64",
+                   "sha256":  "92afb5fead4ae91f3035d721c7b9d96b5e8f7482ae5f6fd1a92fb19af1f8b5af"
+               },
+    "aarch64":  {
+                    "url":  "https://github.com/VoyagerVPN/Langate/releases/download/server-r8/langate-server-linux-aarch64",
+                    "sha256":  "0a03d379c8a8bdf497f843fbe9f13435d53167531da2ecb2a81e3fd0f7a6dd2a"
+                }
+}
