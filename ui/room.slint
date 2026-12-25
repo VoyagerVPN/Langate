@@ -283,6 +283,7 @@ export component RoomWindow inherits Window {
     in-out property <bool> autostart;
     in-out property <bool> autoconnect;
     in-out property <bool> autoupdate;
+    in-out property <bool> p2p: true;
     in-out property <bool> settings-open;
     in property <[LanguageChoice]> languages;
     in property <string> language-code;
@@ -405,11 +406,12 @@ export component RoomWindow inherits Window {
                 }
             }
             }
-            Rectangle { height: 188px; border-radius: 8px; background: #202225;
+            Rectangle { height: 248px; border-radius: 8px; background: #202225;
                 VerticalLayout {
                     padding-top: 4px; padding-bottom: 4px;
                     Preference { icon: @image-url("../assets/icon/windows.svg"); title: @tr("Launch at sign-in"); description: @tr("Start in the tray when you sign in to Windows"); checked <=> root.autostart; toggle(value) => { root.set-preference("autostart", value); } }
                     Preference { icon: @image-url("../assets/icon/connect.svg"); title: @tr("Auto-connect"); description: @tr("Restore connections at startup"); checked <=> root.autoconnect; toggle(value) => { root.set-preference("autoconnect", value); } }
+                    Preference { icon: @image-url("../assets/icon/link.svg"); title: @tr("Direct connection (P2P)"); description: @tr("Connect directly to peers when the server supports it"); checked <=> root.p2p; toggle(value) => { root.set-preference("p2p", value); } }
                     Preference { icon: @image-url("../assets/icon/cloud.svg"); title: @tr("Automatic updates"); description: UpdateUi.channel-available ? @tr("Download new versions in the background") : @tr("Update channel is not connected yet"); checked <=> root.autoupdate; toggle(value) => { root.set-preference("autoupdate", value); } }
                 }
             }

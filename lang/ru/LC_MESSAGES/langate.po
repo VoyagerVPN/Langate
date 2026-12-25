@@ -1358,3 +1358,39 @@ msgstr "Не удалось подтвердить SSH-подключение в
 msgctxt "native"
 msgid "The SSH verification timed out."
 msgstr "Истекло время проверки SSH-подключения."
+
+msgid "Direct connection (P2P)"
+msgstr "Прямое соединение (P2P)"
+
+msgid "Connect directly to peers when the server supports it"
+msgstr "Соединяться с участниками напрямую, если сервер поддерживает P2P"
+
+msgid "Second UDP port for P2P (optional)"
+msgstr "Второй UDP-порт для P2P (необязательно)"
+
+msgid "Leave empty for relay only"
+msgstr "Оставьте пустым для работы через релей"
+
+msgid "Second UDP port must differ from the main UDP port."
+msgstr "Второй UDP-порт должен отличаться от основного UDP-порта."
+
+msgctxt "native"
+msgid "Expected Linux on x86_64 or aarch64"
+msgstr "Требуется Linux на архитектуре x86_64 или aarch64."
+
+msgctxt "native"
+msgid "Could not download the server binary from GitHub Releases."
+msgstr "Не удалось скачать бинарный файл сервера с GitHub Releases."
+
+msgctxt "native"
+msgid "Server binary checksum mismatch."
+msgstr "Контрольная сумма бинарного файла сервера не совпала."
+
+msgctxt "native"
+msgid "Server binary is not available for upload."
+msgstr "Бинарный файл сервера недоступен для отправки."
+
+msgctxt "native"
+msgid "Unrelated nginx sites are configured on ports 80/443; migration stopped safely before making changes"
+msgstr "На портах 80/443 настроены сторонние сайты nginx; обновление безопасно остановлено без изменений."
+

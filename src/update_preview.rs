@@ -157,6 +157,7 @@ pub fn run(ui: &RoomWindow, scene: &str) -> Result<(), Box<dyn std::error::Error
                 "power" => ui.set_power_on(value),
                 "autostart" => ui.set_autostart(value),
                 "autoconnect" => ui.set_autoconnect(value),
+                "p2p" => ui.set_p2p(value),
                 _ => {}
             }
         }

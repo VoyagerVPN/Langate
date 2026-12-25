@@ -131,6 +131,30 @@ fn parse_reply(bytes: &[u8]) -> io::Result<Value> {
     })
 }
 
+fn parse_stun_servers(value: Option<&Value>) -> Vec<std::net::SocketAddrV4> {
+    let Some(items) = value.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut parsed = Vec::with_capacity(2);
+    for item in items.iter().take(2) {
+        if let Some(addr) = item
+            .as_str()
+            .and_then(|s| s.parse::<std::net::SocketAddrV4>().ok())
+            .filter(|a| {
+                a.port() > 0
+                    && !a.ip().is_unspecified()
+                    && !a.ip().is_multicast()
+                    && !a.ip().is_broadcast()
+            })
+        {
+            if !parsed.contains(&addr) {
+                parsed.push(addr);
+            }
+        }
+    }
+    parsed
+}
+
 fn decode_optional_list<T: serde::de::DeserializeOwned>(
     data: &Value,
     name: &str,
@@ -492,13 +516,14 @@ impl Membership {
             post(&self.host, "redeem", json!({"token":token, "session":self.session, "nick":nick}))?
         };
         join_log::operation("configure_uplink_adapter");
-        let ip = self.install_grant(&grant)?;
+        let p2p = crate::settings::options(prefs).map(|o| o.p2p).unwrap_or(true);
+        let ip = self.install_grant(&grant, p2p)?;
         progress(crate::settings::JoinStage::Address);
         let net = wait_for_virtual_ip(Instant::now() + Duration::from_secs(35), || interface(&ip))?;
         self.refresh_using(nick, prefs, |_| Ok(Some(net)))
     }
 
-    fn install_grant(&mut self, grant: &Value) -> io::Result<String> {
+    fn install_grant(&mut self, grant: &Value, p2p: bool) -> io::Result<String> {
         let node = hex(&grant["node"], 10)?;
         if grant["id"] != self.id || (!self.node.is_empty() && self.node != node) {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "Unexpected network membership"));
@@ -506,8 +531,14 @@ impl Membership {
         let expiry = grant.get("credential_expires_at").map(|v| {
             v.as_u64().filter(|t| *t > 0).ok_or(io::ErrorKind::InvalidData)
         }).transpose()?.unwrap_or_default();
+        let stun_servers = parse_stun_servers(grant.get("stun_servers"));
         let profile: crate::tunnel_profile::Profile = serde_json::from_value(json!({
-            "id":self.id, "ip":grant["ip"], "endpoint":grant["endpoint"], "credential":grant["credential"]
+            "id": self.id,
+            "ip": grant["ip"],
+            "endpoint": grant["endpoint"],
+            "credential": grant["credential"],
+            "stun_servers": stun_servers,
+            "p2p": p2p,
         }))?;
         crate::tunnel_profile::save(&profile)?;
         let ip = profile.ip.to_string();
@@ -584,9 +615,22 @@ impl Membership {
                 "credential_expires_at":self.credential_expires_at,"ssh_requests":true});
         let snapshot = request_with_diagnostics(&self.host, "sync", sync, Some((prefs, "sync_membership")))
             .map(|(data, _)| data);
+        let p2p = crate::settings::options(prefs).map(|o| o.p2p).unwrap_or(true);
         let renewal = match &snapshot {
-            Ok(data) if data["id"] == self.id => data.get("transport_profile")
-                .map(|grant| self.install_grant(grant)).transpose(),
+            Ok(data) if data["id"] == self.id => {
+                if let Some(grant) = data.get("transport_profile") {
+                    self.install_grant(grant, p2p).map(Some)
+                } else {
+                    if let Some(stuns) = data.get("stun_servers") {
+                        let _ = crate::tunnel_profile::sync_stun_current_user(
+                            &self.id,
+                            parse_stun_servers(Some(stuns)),
+                            p2p,
+                        );
+                    }
+                    Ok(None)
+                }
+            }
             _ => Ok(None),
         };
         let avatar_status = match &snapshot {

@@ -207,7 +207,7 @@ fn parse_report(reply: &str) -> io::Result<Value> {
     Ok(
         json!({"os":os,"architecture":arch,"systemd":systemd,"tun":tun,"python3":python,
         "privilege_check":access,"runtime_directory_present":flag(existing)?,
-        "base_checks_passed":*os=="Linux" && *arch=="x86_64" && systemd && python && *access!="none"}),
+        "base_checks_passed":*os=="Linux" && matches!(*arch, "x86_64" | "aarch64") && systemd && *access!="none"}),
     )
 }
 

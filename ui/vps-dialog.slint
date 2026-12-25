@@ -20,7 +20,7 @@ export global VpsUi {
     pure callback check(string, string) -> string;
     callback has-upgrade-access(string) -> bool;
     callback choose-key(string) -> string;
-    callback install(string,string,string,string,string,string,string,string,string);
+    callback install(string,string,string,string,string,string,string,string,string,string);
     callback upgrade(string);
     callback upgrade-with-access(string,string,string,string,string,string);
 }
@@ -73,6 +73,7 @@ export component VpsDialog inherits DialogFrame {
     property <string> proxy-host;
     property <string> proxy-bind;
     property <string> udp-port:"9993";
+    property <string> stun-port;
     property <bool> reveal;
     property <bool> help;
     property <string> field-issue;
@@ -124,9 +125,10 @@ export component VpsDialog inherits DialogFrame {
             if root.proxy && VpsUi.check("proxy_host",root.proxy-host)!="" {root.field-issue="proxy_host";return;}
             if root.proxy && VpsUi.check("proxy_bind",root.proxy-bind)!="" {root.field-issue="proxy_bind";return;}
             if root.proxy && VpsUi.check("port",root.udp-port)!="" {root.field-issue="udp_port";return;}
+            if root.proxy && root.stun-port!="" && (VpsUi.check("stun_port",root.stun-port)!="" || root.stun-port==root.udp-port) {root.field-issue="stun_port";return;}
             VpsUi.failure=""; VpsUi.invitation=""; VpsUi.step=1;
             root.go("progress");
-            VpsUi.install(root.name,root.ip,root.port,root.user,root.is-key?"":root.password,root.is-key?root.identity:"",root.proxy?root.proxy-host:"",root.proxy?root.proxy-bind:"",root.proxy?root.udp-port:"");
+            VpsUi.install(root.name,root.ip,root.port,root.user,root.is-key?"":root.password,root.is-key?root.identity:"",root.proxy?root.proxy-host:"",root.proxy?root.proxy-bind:"",root.proxy?root.udp-port:"",root.proxy?root.stun-port:"");
         }
     }
     if root.page=="name": Field {focus-cycle:root.field-issue=="name"?root.attempt:0;title:@tr("Network name");value<=>root.name;error:root.checking?VpsUi.check("name",root.name):"";accept=>{root.next();}}
@@ -179,7 +181,8 @@ export component VpsDialog inherits DialogFrame {
             Field {show-error:false;focus-cycle:root.field-issue=="proxy_bind"?root.attempt:0;title:@tr("Private VPS address");value<=>root.proxy-bind;accept=>{root.next();}}
             Field {show-error:false;width:100px;clearable:false;focus-cycle:root.field-issue=="udp_port"?root.attempt:0;title:@tr("Public UDP port");value<=>root.udp-port;accept=>{root.next();}}
         }
-        FieldError {text:!root.checking?"":VpsUi.check("proxy_bind",root.proxy-bind)!=""?VpsUi.check("proxy_bind",root.proxy-bind):VpsUi.check("port",root.udp-port);}
+        Field {show-error:false;focus-cycle:root.field-issue=="stun_port"?root.attempt:0;title:@tr("Second UDP port for P2P (optional)");hint:@tr("Leave empty for relay only");value<=>root.stun-port;accept=>{root.next();}}
+        FieldError {text:!root.checking?"":VpsUi.check("proxy_bind",root.proxy-bind)!=""?VpsUi.check("proxy_bind",root.proxy-bind):VpsUi.check("port",root.udp-port)!=""?VpsUi.check("port",root.udp-port):root.stun-port!="" && root.stun-port==root.udp-port?@tr("Second UDP port must differ from the main UDP port."):VpsUi.check("stun_port",root.stun-port);}
     }
     if root.upgrading && root.page!="progress" && UpdateUi.blocks-server-update: Label {
         text: UpdateUi.server-update-hint; color: #a7abb2; wrap: word-wrap;

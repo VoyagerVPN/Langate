@@ -121,7 +121,7 @@ pub fn bind(ui: &RoomWindow, path: &Path) {
     let weak = ui.as_weak();
     let path = path.to_owned();
     api.on_install(
-        move |name, ip, port, user, password, identity, host, bind, udp_port| {
+        move |name, ip, port, user, password, identity, host, bind, udp_port, stun_port| {
             let weak = weak.clone();
             let path = path.clone();
             let config = vps::Creation {
@@ -135,6 +135,7 @@ pub fn bind(ui: &RoomWindow, path: &Path) {
                 public_host: host.into(),
                 proxy_bind: bind.into(),
                 udp_port: udp_port.trim().parse().ok(),
+                stun_port: stun_port.trim().parse().ok(),
                 ..Default::default()
             };
             std::thread::spawn(move || {

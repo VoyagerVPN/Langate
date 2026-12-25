@@ -552,6 +552,7 @@ pub struct Options {
     pub enabled: bool,
     pub autoconnect: bool,
     pub autoupdate: bool,
+    pub p2p: bool,
     pub health: String,
 }
 
@@ -590,6 +591,7 @@ fn options_from(prefs: &Value) -> io::Result<Options> {
         autoconnect: prefs["autoconnect"].as_bool().unwrap_or(true),
         health: health.to_owned(),
         autoupdate: prefs["autoupdate"].as_bool().unwrap_or(false),
+        p2p: prefs["p2p"].as_bool().unwrap_or(true),
     })
 }
 
@@ -621,7 +623,7 @@ pub fn set_option(path: &Path, key: &str, value: bool) -> io::Result<()> {
     if key == "autostart" {
         return crate::startup::set(value);
     }
-    if !matches!(key, "power" | "autoconnect" | "autoupdate") {
+    if !matches!(key, "power" | "autoconnect" | "autoupdate" | "p2p") {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "Unknown setting",
@@ -636,7 +638,11 @@ pub fn set_option(path: &Path, key: &str, value: bool) -> io::Result<()> {
     update(path, |prefs| {
         prefs[key] = Value::Bool(value);
         Ok(())
-    })
+    })?;
+    if key == "p2p" {
+        crate::tunnel_profile::update_p2p_current_user(value)?;
+    }
+    Ok(())
 }
 
 enum PowerResult {

@@ -383,6 +383,7 @@ fn apply_options(ui: &RoomWindow, options: settings::Options, autostart: bool) {
     ui.set_power_on(options.enabled);
     ui.set_autoconnect(options.autoconnect);
     ui.set_autoupdate(options.autoupdate);
+    ui.set_p2p(options.p2p);
     ui.set_autostart(autostart);
     ui.set_health(options.health.into());
 }
@@ -539,6 +540,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if key == "autoupdate" && value {
                 let _ = langate::control::send(langate::control::UPDATE_AUTO);
             }
+            let _ = langate::changed::notify();
             langate::control::refresh_tray_icon();
             Ok(())
         });

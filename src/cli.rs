@@ -46,7 +46,7 @@ Management    nick NAME | rename-room NAME | network rename ROOM NAME
 SSH           ssh status IPV4 | ssh check ROOM MEMBER | ssh request ROOM MEMBER
               ssh requests | ssh cancel|reject|revoke ROOM REQUEST_ID
               ssh review  (opens Langate for the recipient)
-Preferences   language CODE | setting autostart|autoconnect|autoupdate on|off
+Preferences   language CODE | setting autostart|autoconnect|autoupdate|p2p on|off
               power on|off | tray green|ping|system | show | hide
 Maintenance   update status|check|download|install | vps create|upgrade (JSON on stdin)
               vps check IPV4 PORT USER [--identity FILE] [--known-hosts FILE]
@@ -63,7 +63,7 @@ fn validate(args: &[&str]) -> io::Result<()> {
         | ["power", "on" | "off"]
         | [
             "setting",
-            "autostart" | "autoconnect" | "autoupdate",
+            "autostart" | "autoconnect" | "autoupdate" | "p2p",
             "on" | "off",
         ]
         | ["demo-health", "ok" | "warning" | "critical"]
@@ -229,6 +229,7 @@ fn execute(args: &[&str]) -> io::Result<Value> {
         }
         ["tray", mode] => {
             settings::save_tray_mode(&path, mode)?;
+            let _ = changed::notify();
             if !control::tray_window().is_null() && control::send(control::ICON)? == 0 {
                 return Err(io::Error::other("Could not update the tray icon"));
             }
@@ -282,7 +283,7 @@ fn execute(args: &[&str]) -> io::Result<Value> {
         _ => {
             json!({"window":window_state()?,"nick":nick,"room":active.map(|r| &r.name),
                     "language":settings::language(&path)?, "power":options.enabled, "health":if options.enabled { options.health.as_str() } else { "off" },
-                    "autoconnect":options.autoconnect,"autostart":langate::startup::enabled()?,"autoupdate":options.autoupdate,
+                    "autoconnect":options.autoconnect,"autostart":langate::startup::enabled()?,"autoupdate":options.autoupdate,"p2p":options.p2p,
                     "ip":active.filter(|_|connected).map(|r|&r.own_ip),"server_ping_ms":active.filter(|_|connected).map(|r|r.server_ms),"tray_icon":settings::tray_mode(&path)?})
         }
     };

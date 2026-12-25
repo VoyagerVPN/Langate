@@ -880,7 +880,7 @@ fn completing_welcome_points_to_the_history_and_manual_checks_live_in_settings()
     assert!(ui.get_settings_open());
     update.set_phase(UpdatePhase::Current);
     capture_settings_qa(&surface, "manual-update-settings.png");
-    click(&ui, 304., 402.);
+    click(&ui, 304., 462.);
     assert_eq!(*checks.borrow(), 1, "Settings invokes the manual check");
 }
 
@@ -1116,7 +1116,7 @@ fn run_server_upgrade_from_network_menu(saved_access: bool) {
     wizard.on_upgrade_with_access(move |server, ip, port, user, password, identity| {
         received.borrow_mut().push([server, ip, port, user, password, identity].map(|s| s.to_string()));
     });
-    wizard.on_install(|_, _, _, _, _, _, _, _, _| panic!("The update must not create a network"));
+    wizard.on_install(|_, _, _, _, _, _, _, _, _, _| panic!("The update must not create a network"));
 
     let capture = |name| {
         if let Some(output) = std::env::var_os("UPLINK_UPGRADE_CAPTURE") {
@@ -1305,8 +1305,8 @@ fn create_from_wizard(proxy: bool) {
     wizard.on_check(|field, value| langate::vps::field_error(&field, &value).into());
     let calls = Rc::new(RefCell::new(Vec::new()));
     let seen = calls.clone();
-    wizard.on_install(move |name,ip,port,user,password,key,host,bind,udp| {
-        seen.borrow_mut().push([name,ip,port,user,password,key,host,bind,udp].map(|s|s.to_string()));
+    wizard.on_install(move |name,ip,port,user,password,key,host,bind,udp,stun| {
+        seen.borrow_mut().push([name,ip,port,user,password,key,host,bind,udp,stun].map(|s|s.to_string()));
     });
     let primary_y = || {
         platform::update_timers_and_animations();
@@ -1341,7 +1341,7 @@ fn create_from_wizard(proxy: bool) {
     } else {
         primary();
     }
-    let endpoint = if proxy { ["proxy.example.org", "192.168.88.6", "9993"] } else { ["", "", ""] };
+    let endpoint = if proxy { ["proxy.example.org", "192.168.88.6", "9993", ""] } else { ["", "", "", ""] };
     let calls = calls.borrow();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0][..6], ["Co-op","192.0.2.10","22","root","fixture",""]);
