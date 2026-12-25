@@ -828,10 +828,18 @@ impl SystemOps for MockSystemOps {
         }
         Ok(())
     }
-    fn verify_legacy_stack(&self, _paths: &DeployPaths, _marker: &SetupMarker) -> anyhow::Result<()> {
+    fn verify_legacy_stack(
+        &self,
+        _paths: &DeployPaths,
+        _marker: &SetupMarker,
+        _legacy_rust: bool,
+    ) -> anyhow::Result<()> {
         Ok(())
     }
-    fn chown_uplink_net(&self, _path: &Path) -> anyhow::Result<()> {
+    fn ensure_service_user(&self, _user: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn chown_service_user(&self, _user: &str, _path: &Path) -> anyhow::Result<()> {
         Ok(())
     }
     fn verify_trusted_dirs(&self, _paths: &DeployPaths) -> anyhow::Result<()> {
@@ -841,44 +849,49 @@ impl SystemOps for MockSystemOps {
 
 fn setup_legacy_fixture(root: &Path, external_tls: bool) -> (DeployPaths, std::path::PathBuf, std::path::PathBuf) {
     let paths = DeployPaths {
-        app_dir: root.join("app"),
+        app_dir: root.join("opt/langate"),
         units_dir: root.join("units"),
-        env_file: root.join("etc/uplink-network.env"),
-        members_dir: root.join("members"),
-        engine_dir: root.join("engine"),
-        work_dir: root.join("work"),
+        env_file: root.join("etc/langate-network.env"),
+        members_dir: root.join("var/langate-members"),
+        engine_dir: root.join("var/langate-engine"),
+        work_dir: root.join("var/langate-upgrade"),
+        owner_socket: root.join("run/langate-owner.sock"),
+        legacy_app_dir: root.join("opt/uplink"),
+        legacy_env_file: root.join("etc/uplink-network.env"),
+        legacy_members_dir: root.join("var/uplink-members"),
+        legacy_engine_dir: root.join("var/uplink-engine"),
+        legacy_owner_socket: root.join("run/uplink-owner.sock"),
         nginx_dir: root.join("nginx"),
         legacy_cert_dir: root.join("letsencrypt"),
-        owner_socket: root.join("owner.sock"),
     };
     for dir in [
-        &paths.app_dir,
+        &paths.legacy_app_dir,
         &paths.units_dir,
-        &paths.members_dir,
-        &paths.engine_dir,
+        &paths.legacy_members_dir,
+        &paths.legacy_engine_dir,
         &paths.work_dir,
         &paths.nginx_dir.join("conf.d"),
         &paths.nginx_dir.join("sites-enabled"),
         &paths.legacy_cert_dir,
-        paths.env_file.parent().unwrap(),
+        paths.legacy_env_file.parent().unwrap(),
     ] {
         std::fs::create_dir_all(dir).unwrap();
     }
-    std::fs::write(paths.app_dir.join(".public-host"), "198.51.100.10").unwrap();
+    std::fs::write(paths.legacy_app_dir.join(".public-host"), "198.51.100.10").unwrap();
     let bind = if external_tls { "10.0.0.2" } else { "127.0.0.1" };
     std::fs::write(
-        paths.app_dir.join(".setup.json"),
+        paths.legacy_app_dir.join(".setup.json"),
         json!(["198.51.100.10", 9993, bind, external_tls]).to_string(),
     )
     .unwrap();
     std::fs::write(
-        &paths.env_file,
+        &paths.legacy_env_file,
         format!("UPLINK_BIND={bind}\nUPLINK_UDP_ENDPOINT=198.51.100.10:9993\nUPLINK_LISTEN_PORT=9993\n"),
     )
     .unwrap();
     for src in LEGACY_SOURCES {
         let content = if *src == "revision.txt" { "7\n" } else { "# legacy python\n" };
-        std::fs::write(paths.app_dir.join(src), content).unwrap();
+        std::fs::write(paths.legacy_app_dir.join(src), content).unwrap();
     }
     for svc in LEGACY_SERVICES {
         std::fs::write(paths.units_dir.join(svc), "# legacy unit\n").unwrap();
@@ -890,14 +903,14 @@ fn setup_legacy_fixture(root: &Path, external_tls: bool) -> (DeployPaths, std::p
         std::fs::write(paths.legacy_cert_dir.join("privkey.pem"), "KEY-DATA\n").unwrap();
     }
     // Create real SQLite DB with preserved row
-    let db = Connection::open(paths.members_dir.join("networks.db")).unwrap();
+    let db = Connection::open(paths.legacy_members_dir.join("networks.db")).unwrap();
     db.execute("CREATE TABLE invites (token TEXT)", []).unwrap();
     db.execute("INSERT INTO invites VALUES ('saved-invitation')", []).unwrap();
     drop(db);
-    std::fs::write(paths.engine_dir.join("relay.secret"), "aa".repeat(32)).unwrap();
+    std::fs::write(paths.legacy_engine_dir.join("relay.secret"), "aa".repeat(32)).unwrap();
 
     let staged = root.join("langate-server.staged");
-    std::fs::write(&staged, b"ELF-LANGATE-SERVER-V8").unwrap();
+    std::fs::write(&staged, b"ELF-LANGATE-SERVER-V9").unwrap();
     let job = paths.work_dir.join("0123456789abcdef0123456789abcdef");
     (paths, staged, job)
 }
@@ -918,23 +931,28 @@ fn legacy_rev7_direct_ip_migrates_cleanly_to_langate_server_with_2port_stun() {
     assert_eq!(events.last().unwrap()["result"], "updated");
     assert_eq!(
         std::fs::read_to_string(paths.app_dir.join("revision.txt")).unwrap().trim(),
-        "8"
+        "9"
     );
     assert!(paths.app_dir.join("bin/langate-server").is_file());
-    assert!(!paths.app_dir.join("membership.py").exists());
+    assert!(!paths.legacy_app_dir.exists());
+    assert!(!paths.legacy_members_dir.exists());
+    assert!(!paths.legacy_engine_dir.exists());
+    assert!(!paths.legacy_env_file.exists());
     assert!(paths.units_dir.join("langate-server.service").is_file());
+    assert!(paths.units_dir.join("langate-owner.socket").is_file());
+    assert!(!paths.units_dir.join("uplink-owner.socket").exists());
     assert!(!paths.nginx_dir.join("conf.d/uplink-https.conf").exists());
     // Certbot cert was bootstrapped into engine/acme/
     assert_eq!(
         std::fs::read_to_string(paths.engine_dir.join("acme/fullchain.pem")).unwrap(),
         "CERT-DATA\n"
     );
-    // Env file gained 2-port STUN
+    // Env file gained LANGATE_* variables and 2-port STUN
     let env = std::fs::read_to_string(&paths.env_file).unwrap();
-    assert!(env.contains("UPLINK_STUN_LISTEN_PORT=9994"));
-    assert!(env.contains("UPLINK_STUN_ENDPOINT=198.51.100.10:9994"));
-    assert!(env.contains("UPLINK_EXTERNAL_TLS=false"));
-    // DB and EasyTier secret preserved intact
+    assert!(env.contains("LANGATE_STUN_LISTEN_PORT=9994"));
+    assert!(env.contains("LANGATE_STUN_ENDPOINT=198.51.100.10:9994"));
+    assert!(env.contains("LANGATE_EXTERNAL_TLS=false"));
+    // DB and EasyTier secret preserved intact under /var/lib/langate-*
     let db = Connection::open(paths.members_dir.join("networks.db")).unwrap();
     let tok: String = db
         .query_row("SELECT token FROM invites", [], |r| r.get(0))
@@ -955,10 +973,59 @@ fn legacy_rev7_external_tls_migrates_without_touching_nginx_and_disables_2nd_stu
     execute_upgrade(&paths, &ops, &staged, &job, "198.51.100.10", SERVER_REVISION).unwrap();
 
     let env = std::fs::read_to_string(&paths.env_file).unwrap();
-    assert!(env.contains("UPLINK_EXTERNAL_TLS=true"));
-    assert!(env.contains("UPLINK_STUN_LISTEN_PORT=0"));
-    assert!(env.contains("UPLINK_STUN_ENDPOINT=\n"));
+    assert!(env.contains("LANGATE_EXTERNAL_TLS=true"));
+    assert!(env.contains("LANGATE_STUN_LISTEN_PORT=0"));
+    assert!(env.contains("LANGATE_STUN_ENDPOINT=\n"));
     assert!(!ops.stopped_units.lock().unwrap().iter().any(|u| u == "nginx"));
+}
+
+#[test]
+fn legacy_rust_rev8_on_uplink_paths_migrates_cleanly_to_langate_paths() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (paths, staged, job) = setup_legacy_fixture(tmp.path(), true);
+    // Convert fixture into pre-rename rev 8 Rust layout (/opt/uplink + langate-server.service + 2nd STUN port).
+    for src in LEGACY_SOURCES {
+        let _ = std::fs::remove_file(paths.legacy_app_dir.join(src));
+    }
+    for svc in LEGACY_SERVICES {
+        let _ = std::fs::remove_file(paths.units_dir.join(svc));
+    }
+    std::fs::create_dir_all(paths.legacy_app_dir.join("bin")).unwrap();
+    std::fs::write(paths.legacy_app_dir.join("bin/langate-server"), b"OLD-REV8").unwrap();
+    std::fs::write(paths.legacy_app_dir.join("revision.txt"), "8\n").unwrap();
+    std::fs::write(
+        paths.legacy_app_dir.join(".setup.json"),
+        json!(["198.51.100.10", 30000, "10.0.0.2", true, 39994]).to_string(),
+    )
+    .unwrap();
+    std::fs::write(paths.units_dir.join("uplink-owner.socket"), "# rev8 socket\n").unwrap();
+    std::fs::write(paths.units_dir.join("langate-server.service"), "# rev8 svc\n").unwrap();
+    std::fs::create_dir_all(paths.legacy_engine_dir.join("networks")).unwrap();
+    std::fs::write(
+        paths.legacy_engine_dir.join("networks/old.toml"),
+        "credential_file = \"/var/lib/uplink-engine/old.credentials\"\n",
+    )
+    .unwrap();
+
+    let ops = MockSystemOps::new(false, false);
+    execute_upgrade(&paths, &ops, &staged, &job, "198.51.100.10", SERVER_REVISION).unwrap();
+
+    let events: Vec<Value> = std::fs::read_to_string(job.join("events.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(events.last().unwrap()["result"], "updated");
+    assert!(paths.app_dir.join("bin/langate-server").is_file());
+    assert!(!paths.legacy_app_dir.exists());
+    assert!(!paths.units_dir.join("uplink-owner.socket").exists());
+    assert!(paths.units_dir.join("langate-owner.socket").is_file());
+    // Stale networks/*.toml cleared so EasyTier regenerates paths under /var/lib/langate-engine
+    assert!(!paths.engine_dir.join("networks/old.toml").exists());
+    // 2nd STUN port preserved in LANGATE_* env!
+    let env = std::fs::read_to_string(&paths.env_file).unwrap();
+    assert!(env.contains("LANGATE_STUN_LISTEN_PORT=9994"));
+    assert!(env.contains("LANGATE_STUN_ENDPOINT=198.51.100.10:39994"));
 }
 
 #[test]
@@ -980,26 +1047,28 @@ fn failed_migration_healthcheck_restores_full_legacy_python_stack_and_mutated_st
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     assert_eq!(events.last().unwrap()["result"], "restored");
-    // Every legacy file, unit, nginx config, SQLite row, and secret MUST be restored!
+    // Every legacy file, unit, nginx config, SQLite row, and secret MUST be restored under legacy /opt/uplink!
     assert_eq!(
-        std::fs::read_to_string(paths.app_dir.join("revision.txt")).unwrap(),
+        std::fs::read_to_string(paths.legacy_app_dir.join("revision.txt")).unwrap(),
         "7\n"
     );
-    assert!(paths.app_dir.join("membership.py").is_file());
+    assert!(paths.legacy_app_dir.join("membership.py").is_file());
     assert!(paths.units_dir.join("uplink-api.service").is_file());
     assert!(!paths.units_dir.join("langate-server.service").exists());
+    assert!(!paths.units_dir.join("langate-owner.socket").exists());
+    assert!(!paths.app_dir.exists());
     assert!(paths.nginx_dir.join("conf.d/uplink-https.conf").is_file());
-    let db = Connection::open(paths.members_dir.join("networks.db")).unwrap();
+    let db = Connection::open(paths.legacy_members_dir.join("networks.db")).unwrap();
     let tok: String = db
         .query_row("SELECT token FROM invites", [], |r| r.get(0))
         .unwrap();
     assert_eq!(tok, "saved-invitation");
     assert_eq!(
-        std::fs::read_to_string(paths.engine_dir.join("relay.secret")).unwrap(),
+        std::fs::read_to_string(paths.legacy_engine_dir.join("relay.secret")).unwrap(),
         "aa".repeat(32)
     );
     assert!(!paths.work_dir.join("pending").exists());
-    assert!(!paths.app_dir.join(".update-in-progress").exists());
+    assert!(!paths.legacy_app_dir.join(".update-in-progress").exists());
     assert!(ops.started_units.lock().unwrap().iter().any(|u| u == "nginx"));
 }
 
@@ -1019,5 +1088,5 @@ fn unrelated_nginx_site_blocks_migration_before_stopping_services() {
         .collect();
     assert_eq!(events.last().unwrap()["result"], "failed");
     assert_eq!(ops.stop_calls.load(Ordering::SeqCst), 0);
-    assert!(paths.app_dir.join("membership.py").is_file());
+    assert!(paths.legacy_app_dir.join("membership.py").is_file());
 }

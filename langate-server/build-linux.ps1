@@ -81,12 +81,15 @@ ls -lh "/out/langate-server-linux-$name"
 }
 
 if ($UpdateManifest) {
+    $rev = [int]((Get-Content -Raw -Path (Join-Path $RepoRoot "server\revision.txt")).Trim())
     $manifestPath = Join-Path $RepoRoot "server\releases.json"
     $manifest = Get-Content -Raw -Path $manifestPath | ConvertFrom-Json
+    $manifest.revision = $rev
     foreach ($k in $Checksums.Keys) {
+        $manifest.$k.url = "https://github.com/VoyagerVPN/Langate/releases/download/server-r$rev/langate-server-linux-$k"
         $manifest.$k.sha256 = $Checksums[$k]
     }
     $json = ($manifest | ConvertTo-Json -Depth 4) -replace "`r`n", "`n"
     [System.IO.File]::WriteAllText($manifestPath, $json + "`n", [System.Text.UTF8Encoding]::new($false))
-    Write-Host "Updated $manifestPath with fresh SHA-256 digests (UTF-8 no BOM)." -ForegroundColor Green
+    Write-Host "Updated $manifestPath (revision $rev) with fresh SHA-256 digests (UTF-8 no BOM)." -ForegroundColor Green
 }

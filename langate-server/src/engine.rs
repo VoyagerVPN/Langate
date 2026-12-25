@@ -133,7 +133,7 @@ pub fn ensure_secret(path: &Path) -> anyhow::Result<String> {
     let raw = std::fs::read_to_string(path)?;
     let value = raw.trim().to_owned();
     if !is_hex(&value, 64) {
-        anyhow::bail!("Invalid saved Uplink network secret at {}", path.display());
+        anyhow::bail!("Invalid saved Langate network secret at {}", path.display());
     }
     Ok(value)
 }
@@ -154,7 +154,7 @@ pub fn render_group_toml(
     }
     let instance_id = uuid::Uuid::parse_str(group)?;
     let address = Ipv4Addr::from(subnet + 1);
-    let dev_name = format!("up{}", &group[..12]);
+    let dev_name = format!("lg{}", &group[..12]);
     let state_posix = state_dir.to_string_lossy().replace('\\', "/");
     let no_tun = if host_tun { "false" } else { "true" };
     Ok(format!(

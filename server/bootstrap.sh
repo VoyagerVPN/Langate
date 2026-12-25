@@ -56,11 +56,16 @@ sha256_of() {
 have_binary=0
 
 # Reuse already-installed binary if its SHA-256 matches the pinned target digest.
-if [ "$expected_sha" != "-" ] && [ -f /opt/uplink/bin/langate-server ] && [ ! -L /opt/uplink/bin/langate-server ]; then
-    if [ "$(sha256_of /opt/uplink/bin/langate-server 2>/dev/null || true)" = "$expected_sha" ]; then
-        cp -p /opt/uplink/bin/langate-server "$staged"
-        have_binary=1
-    fi
+if [ "$expected_sha" != "-" ]; then
+    for existing_bin in /opt/langate/bin/langate-server /opt/uplink/bin/langate-server; do
+        if [ -f "$existing_bin" ] && [ ! -L "$existing_bin" ]; then
+            if [ "$(sha256_of "$existing_bin" 2>/dev/null || true)" = "$expected_sha" ]; then
+                cp -p "$existing_bin" "$staged"
+                have_binary=1
+                break
+            fi
+        fi
+    done
 fi
 
 # Primary path: download langate-server-linux-<arch> directly on the VPS.

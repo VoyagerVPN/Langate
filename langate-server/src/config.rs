@@ -3,7 +3,13 @@ use std::{
     path::PathBuf,
 };
 
-pub const SERVER_REVISION: u16 = 8;
+pub const SERVER_REVISION: u16 = 9;
+
+fn env_var(primary: &str, legacy: &str) -> Option<String> {
+    std::env::var(primary)
+        .ok()
+        .or_else(|| std::env::var(legacy).ok())
+}
 
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
@@ -29,39 +35,37 @@ pub struct ServerConfig {
 
 impl ServerConfig {
     pub fn from_env() -> anyhow::Result<Self> {
-        let bind_ip: Ipv4Addr = std::env::var("UPLINK_BIND")
-            .unwrap_or_else(|_| "127.0.0.1".to_owned())
+        let bind_ip: Ipv4Addr = env_var("LANGATE_BIND", "UPLINK_BIND")
+            .unwrap_or_else(|| "127.0.0.1".to_owned())
             .trim()
             .parse()?;
-        let http_api_port: u16 = std::env::var("UPLINK_API_PORT")
-            .ok()
+        let http_api_port: u16 = env_var("LANGATE_API_PORT", "UPLINK_API_PORT")
             .and_then(|v| v.trim().parse().ok())
             .unwrap_or(8930);
-        let udp_endpoint: SocketAddrV4 = std::env::var("UPLINK_UDP_ENDPOINT")
-            .map_err(|_| anyhow::anyhow!("UPLINK_UDP_ENDPOINT is required"))?
+        let udp_endpoint: SocketAddrV4 = env_var("LANGATE_UDP_ENDPOINT", "UPLINK_UDP_ENDPOINT")
+            .ok_or_else(|| anyhow::anyhow!("LANGATE_UDP_ENDPOINT is required"))?
             .trim()
             .parse()?;
-        let listen_port: u16 = std::env::var("UPLINK_LISTEN_PORT")
-            .ok()
+        let listen_port: u16 = env_var("LANGATE_LISTEN_PORT", "UPLINK_LISTEN_PORT")
             .and_then(|v| v.trim().parse().ok())
             .unwrap_or(9993);
         if listen_port == 0 {
-            anyhow::bail!("UPLINK_LISTEN_PORT must be 1..=65535");
+            anyhow::bail!("LANGATE_LISTEN_PORT must be 1..=65535");
         }
-        let external_tls = match std::env::var("UPLINK_EXTERNAL_TLS") {
-            Ok(val) => matches!(
+        let external_tls = match env_var("LANGATE_EXTERNAL_TLS", "UPLINK_EXTERNAL_TLS") {
+            Some(val) => matches!(
                 val.trim().to_ascii_lowercase().as_str(),
                 "1" | "true" | "yes" | "on"
             ),
-            Err(_) => bind_ip != Ipv4Addr::LOCALHOST,
+            None => bind_ip != Ipv4Addr::LOCALHOST,
         };
-        let public_ip = match std::env::var("UPLINK_PUBLIC_IP") {
-            Ok(val) if !val.trim().is_empty() => Some(val.trim().parse::<Ipv4Addr>()?),
+        let public_ip = match env_var("LANGATE_PUBLIC_IP", "UPLINK_PUBLIC_IP") {
+            Some(val) if !val.trim().is_empty() => Some(val.trim().parse::<Ipv4Addr>()?),
             _ => (!external_tls).then_some(*udp_endpoint.ip()),
         };
 
-        let stun_listen_port: u16 = match std::env::var("UPLINK_STUN_LISTEN_PORT") {
-            Ok(val) if !val.trim().is_empty() => val.trim().parse()?,
+        let stun_listen_port: u16 = match env_var("LANGATE_STUN_LISTEN_PORT", "UPLINK_STUN_LISTEN_PORT") {
+            Some(val) if !val.trim().is_empty() => val.trim().parse()?,
             _ => {
                 if external_tls {
                     0
@@ -72,8 +76,8 @@ impl ServerConfig {
                 }
             }
         };
-        let stun_endpoint: Option<SocketAddrV4> = match std::env::var("UPLINK_STUN_ENDPOINT") {
-            Ok(val) if !val.trim().is_empty() => Some(val.trim().parse()?),
+        let stun_endpoint: Option<SocketAddrV4> = match env_var("LANGATE_STUN_ENDPOINT", "UPLINK_STUN_ENDPOINT") {
+            Some(val) if !val.trim().is_empty() => Some(val.trim().parse()?),
             _ => {
                 if stun_listen_port > 0 && !external_tls {
                     Some(SocketAddrV4::new(*udp_endpoint.ip(), stun_listen_port))
@@ -102,26 +106,27 @@ impl ServerConfig {
             .map(PathBuf::from);
 
         let app_dir = PathBuf::from(
-            std::env::var("UPLINK_APP_DIR").unwrap_or_else(|_| "/opt/uplink".to_owned()),
+            env_var("LANGATE_APP_DIR", "UPLINK_APP_DIR")
+                .unwrap_or_else(|| "/opt/langate".to_owned()),
         );
         let members_dir = PathBuf::from(
-            std::env::var("UPLINK_MEMBERS_DIR")
-                .unwrap_or_else(|_| "/var/lib/uplink-members".to_owned()),
+            env_var("LANGATE_MEMBERS_DIR", "UPLINK_MEMBERS_DIR")
+                .unwrap_or_else(|| "/var/lib/langate-members".to_owned()),
         );
         let engine_dir = PathBuf::from(
-            std::env::var("UPLINK_ENGINE_DIR")
-                .unwrap_or_else(|_| "/var/lib/uplink-engine".to_owned()),
+            env_var("LANGATE_ENGINE_DIR", "UPLINK_ENGINE_DIR")
+                .unwrap_or_else(|| "/var/lib/langate-engine".to_owned()),
         );
         let owner_socket = PathBuf::from(
-            std::env::var("UPLINK_OWNER_SOCKET")
-                .unwrap_or_else(|_| "/run/uplink-owner.sock".to_owned()),
+            env_var("LANGATE_OWNER_SOCKET", "UPLINK_OWNER_SOCKET")
+                .unwrap_or_else(|| "/run/langate-owner.sock".to_owned()),
         );
-        let maintenance_flag = std::env::var("UPLINK_MAINTENANCE_FLAG")
+        let maintenance_flag = env_var("LANGATE_MAINTENANCE_FLAG", "UPLINK_MAINTENANCE_FLAG")
             .map(PathBuf::from)
-            .unwrap_or_else(|_| app_dir.join(".update-in-progress"));
+            .unwrap_or_else(|| app_dir.join(".update-in-progress"));
         let legacy_cert_dir = PathBuf::from(
-            std::env::var("UPLINK_LEGACY_CERT_DIR")
-                .unwrap_or_else(|_| "/etc/letsencrypt/live/uplink-public".to_owned()),
+            env_var("LANGATE_LEGACY_CERT_DIR", "UPLINK_LEGACY_CERT_DIR")
+                .unwrap_or_else(|| "/etc/letsencrypt/live/uplink-public".to_owned()),
         );
 
         Ok(Self {

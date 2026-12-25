@@ -1,6 +1,6 @@
 [package]
 name = "langate-server"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Unified static Rust server for Langate (EasyTier + API + 2-port STUN + ACME ARI TLS)"

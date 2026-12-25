@@ -260,7 +260,7 @@ async fn run_healthcheck(args: &[String]) -> anyhow::Result<()> {
     let mut https_port = 443u16;
     let mut external_tls = false;
     let mut revision: Option<u16> = Some(SERVER_REVISION);
-    let mut owner_socket = PathBuf::from("/run/uplink-owner.sock");
+    let mut owner_socket = PathBuf::from("/run/langate-owner.sock");
 
     let mut i = 0;
     while i < args.len() {
@@ -319,8 +319,10 @@ async fn run_owner_call(args: &[String]) -> anyhow::Result<()> {
             None => serde_json::json!({}),
         };
         let sock = PathBuf::from(
-            std::env::var("UPLINK_OWNER_SOCKET")
-                .unwrap_or_else(|_| "/run/uplink-owner.sock".to_owned()),
+            std::env::var("LANGATE_OWNER_SOCKET")
+                .ok()
+                .or_else(|| std::env::var("UPLINK_OWNER_SOCKET").ok())
+                .unwrap_or_else(|| "/run/langate-owner.sock".to_owned()),
         );
         let (status, reply) =
             langate_server::owner_api::owner_unix_call(&sock, method, path, &body).await?;

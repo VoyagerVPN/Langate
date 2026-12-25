@@ -14,7 +14,9 @@ use serde_json::{Value, json};
 
 use crate::{config::SERVER_REVISION, db::is_hex, engine::atomic_write_text};
 
-pub const UPGRADE_UNIT: &str = "uplink-server-upgrade.service";
+pub const UPGRADE_UNIT: &str = "langate-server-upgrade.service";
+pub const SERVICE_USER: &str = "langate-net";
+pub const LEGACY_SERVICE_USER: &str = "uplink-net";
 pub const LEGACY_SOURCES: &[&str] = &[
     "instance.py",
     "membership.py",
@@ -32,8 +34,9 @@ pub const LEGACY_SERVICES: &[&str] = &[
     "uplink-owner.service",
     "uplink-api.service",
 ];
+pub const LEGACY_RUST_SERVICES: &[&str] = &["uplink-owner.socket", "langate-server.service"];
 pub const LEGACY_CERT_UNITS: &[&str] = &["uplink-certificate.service", "uplink-certificate.timer"];
-pub const NEW_SERVICES: &[&str] = &["uplink-owner.socket", "langate-server.service"];
+pub const NEW_SERVICES: &[&str] = &["langate-owner.socket", "langate-server.service"];
 
 #[derive(Debug, Clone)]
 pub struct DeployPaths {
@@ -43,23 +46,33 @@ pub struct DeployPaths {
     pub members_dir: PathBuf,
     pub engine_dir: PathBuf,
     pub work_dir: PathBuf,
+    pub owner_socket: PathBuf,
+    pub legacy_app_dir: PathBuf,
+    pub legacy_env_file: PathBuf,
+    pub legacy_members_dir: PathBuf,
+    pub legacy_engine_dir: PathBuf,
+    pub legacy_owner_socket: PathBuf,
     pub nginx_dir: PathBuf,
     pub legacy_cert_dir: PathBuf,
-    pub owner_socket: PathBuf,
 }
 
 impl Default for DeployPaths {
     fn default() -> Self {
         Self {
-            app_dir: PathBuf::from("/opt/uplink"),
+            app_dir: PathBuf::from("/opt/langate"),
             units_dir: PathBuf::from("/etc/systemd/system"),
-            env_file: PathBuf::from("/etc/uplink-network.env"),
-            members_dir: PathBuf::from("/var/lib/uplink-members"),
-            engine_dir: PathBuf::from("/var/lib/uplink-engine"),
-            work_dir: PathBuf::from("/var/lib/uplink-upgrade"),
+            env_file: PathBuf::from("/etc/langate-network.env"),
+            members_dir: PathBuf::from("/var/lib/langate-members"),
+            engine_dir: PathBuf::from("/var/lib/langate-engine"),
+            work_dir: PathBuf::from("/var/lib/langate-upgrade"),
+            owner_socket: PathBuf::from("/run/langate-owner.sock"),
+            legacy_app_dir: PathBuf::from("/opt/uplink"),
+            legacy_env_file: PathBuf::from("/etc/uplink-network.env"),
+            legacy_members_dir: PathBuf::from("/var/lib/uplink-members"),
+            legacy_engine_dir: PathBuf::from("/var/lib/uplink-engine"),
+            legacy_owner_socket: PathBuf::from("/run/uplink-owner.sock"),
             nginx_dir: PathBuf::from("/etc/nginx"),
             legacy_cert_dir: PathBuf::from("/etc/letsencrypt/live/uplink-public"),
-            owner_socket: PathBuf::from("/run/uplink-owner.sock"),
         }
     }
 }
@@ -163,7 +176,7 @@ pub fn render_owner_socket_unit() -> &'static str {
 Description=Langate instance owner API\n\
 \n\
 [Socket]\n\
-ListenStream=/run/uplink-owner.sock\n\
+ListenStream=/run/langate-owner.sock\n\
 Service=langate-server.service\n\
 SocketUser=root\n\
 SocketGroup=root\n\
@@ -178,17 +191,17 @@ pub fn render_server_service_unit(binary_path: &Path) -> String {
     format!(
         "[Unit]\n\
 Description=Langate unified private network server\n\
-Requires=uplink-owner.socket\n\
-After=uplink-owner.socket network-online.target\n\
+Requires=langate-owner.socket\n\
+After=langate-owner.socket network-online.target\n\
 Wants=network-online.target\n\
 \n\
 [Service]\n\
-User=uplink-net\n\
-Group=uplink-net\n\
-WorkingDirectory=/opt/uplink\n\
-EnvironmentFile=/etc/uplink-network.env\n\
+User={SERVICE_USER}\n\
+Group={SERVICE_USER}\n\
+WorkingDirectory=/opt/langate\n\
+EnvironmentFile=/etc/langate-network.env\n\
 ExecStart={bin} serve\n\
-StateDirectory=uplink-members uplink-engine\n\
+StateDirectory=langate-members langate-engine\n\
 StateDirectoryMode=0700\n\
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE\n\
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE\n\
@@ -210,13 +223,13 @@ pub fn render_env_file(marker: &SetupMarker, listen_port: u16) -> String {
     let (stun_listen, stun_endpoint) = marker.effective_stun_ports(listen_port);
     let stun_ep_str = stun_endpoint.map(|a| a.to_string()).unwrap_or_default();
     format!(
-        "UPLINK_BIND={bind}\n\
-UPLINK_UDP_ENDPOINT={ip}:{port}\n\
-UPLINK_LISTEN_PORT={listen_port}\n\
-UPLINK_PUBLIC_IP={ip}\n\
-UPLINK_EXTERNAL_TLS={ext}\n\
-UPLINK_STUN_LISTEN_PORT={stun_listen}\n\
-UPLINK_STUN_ENDPOINT={stun_ep_str}\n",
+        "LANGATE_BIND={bind}\n\
+LANGATE_UDP_ENDPOINT={ip}:{port}\n\
+LANGATE_LISTEN_PORT={listen_port}\n\
+LANGATE_PUBLIC_IP={ip}\n\
+LANGATE_EXTERNAL_TLS={ext}\n\
+LANGATE_STUN_LISTEN_PORT={stun_listen}\n\
+LANGATE_STUN_ENDPOINT={stun_ep_str}\n",
         bind = marker.bind,
         ip = marker.ip,
         port = marker.port,
@@ -275,8 +288,9 @@ pub trait SystemOps: Send + Sync {
     fn enable_and_start(&self, units: &[&str]) -> anyhow::Result<()>;
     fn daemon_reload(&self) -> anyhow::Result<()>;
     fn verify_new_stack(&self, paths: &DeployPaths, marker: &SetupMarker, revision: u16) -> anyhow::Result<()>;
-    fn verify_legacy_stack(&self, paths: &DeployPaths, marker: &SetupMarker) -> anyhow::Result<()>;
-    fn chown_uplink_net(&self, path: &Path) -> anyhow::Result<()>;
+    fn verify_legacy_stack(&self, paths: &DeployPaths, marker: &SetupMarker, legacy_rust: bool) -> anyhow::Result<()>;
+    fn ensure_service_user(&self, user: &str) -> anyhow::Result<()>;
+    fn chown_service_user(&self, user: &str, path: &Path) -> anyhow::Result<()>;
     fn verify_trusted_dirs(&self, paths: &DeployPaths) -> anyhow::Result<()>;
 }
 
@@ -393,26 +407,36 @@ impl SystemOps for RealSystemOps {
         }
     }
 
-    fn verify_legacy_stack(&self, paths: &DeployPaths, marker: &SetupMarker) -> anyhow::Result<()> {
+    fn verify_legacy_stack(
+        &self,
+        paths: &DeployPaths,
+        marker: &SetupMarker,
+        legacy_rust: bool,
+    ) -> anyhow::Result<()> {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
             let check = (|| -> anyhow::Result<()> {
-                for unit in ["uplink-engine.service", "uplink-owner.socket", "uplink-api.service"] {
+                let units: &[&str] = if legacy_rust {
+                    LEGACY_RUST_SERVICES
+                } else {
+                    &["uplink-engine.service", "uplink-owner.socket", "uplink-api.service"]
+                };
+                for unit in units {
                     if !self.is_unit_active(unit) {
                         bail!("{unit} is not active");
                     }
                 }
                 rt.block_on(check_live_server(
-                    &paths.owner_socket,
+                    &paths.legacy_owner_socket,
                     marker.bind,
                     8930,
-                    true,
-                    8930,
+                    if legacy_rust { marker.external_tls } else { true },
+                    if legacy_rust && !marker.external_tls { 443 } else { 8930 },
                     None,
-                    false,
+                    legacy_rust,
                 ))
             })();
             match check {
@@ -427,18 +451,49 @@ impl SystemOps for RealSystemOps {
         }
     }
 
-    fn chown_uplink_net(&self, path: &Path) -> anyhow::Result<()> {
-        Self::run_cmd("chown", &["-R", "uplink-net:uplink-net", &path.to_string_lossy()], 30)
+    fn ensure_service_user(&self, user: &str) -> anyhow::Result<()> {
+        let has_user = Command::new("id")
+            .arg(user)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !has_user {
+            Self::run_cmd(
+                "useradd",
+                &[
+                    "--system",
+                    "--user-group",
+                    "--no-create-home",
+                    "--shell",
+                    "/usr/sbin/nologin",
+                    user,
+                ],
+                30,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn chown_service_user(&self, user: &str, path: &Path) -> anyhow::Result<()> {
+        let spec = format!("{user}:{user}");
+        Self::run_cmd("chown", &["-R", &spec, &path.to_string_lossy()], 30)
     }
 
     fn verify_trusted_dirs(&self, paths: &DeployPaths) -> anyhow::Result<()> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
-            for root in [&paths.app_dir, &paths.units_dir] {
+            let mut roots: Vec<&Path> = vec![&paths.app_dir, &paths.units_dir];
+            if paths.legacy_app_dir.exists() {
+                roots.push(&paths.legacy_app_dir);
+            }
+            for root in roots {
                 for ancestor in root.ancestors() {
-                    if ancestor.as_os_str().is_empty() {
-                        break;
+                    if ancestor.as_os_str().is_empty() || !ancestor.exists() {
+                        continue;
                     }
                     let meta = fs::symlink_metadata(ancestor)?;
                     if !meta.file_type().is_dir() || meta.uid() != 0 || (meta.mode() & 0o022) != 0 {
@@ -607,7 +662,7 @@ async fn http_post_ping_tls(ip: Ipv4Addr, port: u16) -> anyhow::Result<(u16, Val
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct BackupManifest {
-    stack: String, // "legacy_python" | "langate_server"
+    stack: String, // "legacy_python" | "legacy_rust_uplink" | "langate_server"
     nginx_was_active: bool,
     cert_timer_was_active: bool,
     saved_app_files: Vec<String>,
@@ -678,18 +733,20 @@ fn save_backup(
     paths: &DeployPaths,
     ops: &dyn SystemOps,
     backup: &Path,
-    is_legacy: bool,
+    stack: &str,
 ) -> anyhow::Result<BackupManifest> {
     fs::create_dir_all(backup.join("app"))?;
     fs::create_dir_all(backup.join("units"))?;
     fs::create_dir_all(backup.join("nginx"))?;
 
+    let legacy_layout = stack != "langate_server";
+    let src_app = if legacy_layout { &paths.legacy_app_dir } else { &paths.app_dir };
+    let src_env = if legacy_layout { &paths.legacy_env_file } else { &paths.env_file };
+    let src_members = if legacy_layout { &paths.legacy_members_dir } else { &paths.members_dir };
+    let src_engine = if legacy_layout { &paths.legacy_engine_dir } else { &paths.engine_dir };
+
     let mut manifest = BackupManifest {
-        stack: if is_legacy {
-            "legacy_python".to_owned()
-        } else {
-            "langate_server".to_owned()
-        },
+        stack: stack.to_owned(),
         nginx_was_active: ops.is_unit_active("nginx"),
         cert_timer_was_active: ops.is_unit_active("uplink-certificate.timer"),
         saved_app_files: Vec::new(),
@@ -699,14 +756,14 @@ fn save_backup(
         had_binary: false,
     };
 
-    for name in LEGACY_SOURCES {
-        let p = paths.app_dir.join(name);
+    for name in LEGACY_SOURCES.iter().chain([".public-host", ".setup.json"].iter()) {
+        let p = src_app.join(name);
         if p.is_file() {
             fs::copy(&p, backup.join("app").join(name))?;
             manifest.saved_app_files.push((*name).to_owned());
         }
     }
-    let cur_bin = paths.app_dir.join("bin").join("langate-server");
+    let cur_bin = src_app.join("bin").join("langate-server");
     if cur_bin.is_file() {
         fs::copy(&cur_bin, backup.join("langate-server"))?;
         manifest.had_binary = true;
@@ -735,16 +792,16 @@ fn save_backup(
         }
     }
 
-    if paths.env_file.is_file() {
-        fs::copy(&paths.env_file, backup.join("uplink-network.env"))?;
+    if src_env.is_file() {
+        fs::copy(src_env, backup.join("network.env"))?;
         manifest.had_env_file = true;
     }
 
-    if paths.members_dir.is_dir() {
-        copy_dir_recursive(&paths.members_dir, &backup.join("uplink-members"))?;
+    if src_members.is_dir() {
+        copy_dir_recursive(src_members, &backup.join("members"))?;
     }
-    if paths.engine_dir.is_dir() {
-        copy_dir_recursive(&paths.engine_dir, &backup.join("uplink-engine"))?;
+    if src_engine.is_dir() {
+        copy_dir_recursive(src_engine, &backup.join("engine"))?;
     }
 
     atomic_write_text(
@@ -762,8 +819,9 @@ fn restore_dir_atomic(backup_src: &Path, target: &Path) -> io::Result<()> {
     let parent = target
         .parent()
         .ok_or_else(|| io::Error::other("missing state parent"))?;
+    fs::create_dir_all(parent)?;
     let temp = tempfile::Builder::new()
-        .prefix(".uplink-restore-")
+        .prefix(".langate-restore-")
         .tempdir_in(parent)?;
     let restored = temp.path().join("restore");
     let previous = temp.path().join("previous");
@@ -783,17 +841,31 @@ fn restore_dir_atomic(backup_src: &Path, target: &Path) -> io::Result<()> {
 fn restore_backup(paths: &DeployPaths, backup: &Path) -> anyhow::Result<BackupManifest> {
     let manifest: BackupManifest =
         serde_json::from_str(&fs::read_to_string(backup.join("manifest.json"))?)?;
+    let legacy_layout = manifest.stack != "langate_server";
+    let dst_app = if legacy_layout { &paths.legacy_app_dir } else { &paths.app_dir };
+    let dst_env = if legacy_layout { &paths.legacy_env_file } else { &paths.env_file };
+    let dst_members = if legacy_layout { &paths.legacy_members_dir } else { &paths.members_dir };
+    let dst_engine = if legacy_layout { &paths.legacy_engine_dir } else { &paths.engine_dir };
 
-    for name in LEGACY_SOURCES {
-        let target = paths.app_dir.join(name);
+    if legacy_layout {
+        let _ = fs::remove_file(&paths.env_file);
+        let _ = fs::remove_dir_all(&paths.app_dir);
+        let _ = fs::remove_dir_all(&paths.members_dir);
+        let _ = fs::remove_dir_all(&paths.engine_dir);
+    }
+
+    fs::create_dir_all(dst_app)?;
+    for name in LEGACY_SOURCES.iter().chain([".public-host", ".setup.json"].iter()) {
+        let target = dst_app.join(name);
         let saved = backup.join("app").join(name);
         if saved.is_file() {
-            copy_file_atomic(&saved, &target, 0o644)?;
+            let mode = if *name == ".setup.json" { 0o600 } else { 0o644 };
+            copy_file_atomic(&saved, &target, mode)?;
         } else {
             let _ = fs::remove_file(&target);
         }
     }
-    let cur_bin = paths.app_dir.join("bin").join("langate-server");
+    let cur_bin = dst_app.join("bin").join("langate-server");
     if manifest.had_binary && backup.join("langate-server").is_file() {
         copy_file_atomic(&backup.join("langate-server"), &cur_bin, 0o755)?;
     } else if manifest.stack == "legacy_python" {
@@ -822,12 +894,12 @@ fn restore_backup(paths: &DeployPaths, backup: &Path) -> anyhow::Result<BackupMa
         }
     }
 
-    if manifest.had_env_file && backup.join("uplink-network.env").is_file() {
-        copy_file_atomic(&backup.join("uplink-network.env"), &paths.env_file, 0o600)?;
+    if manifest.had_env_file && backup.join("network.env").is_file() {
+        copy_file_atomic(&backup.join("network.env"), dst_env, 0o600)?;
     }
 
-    restore_dir_atomic(&backup.join("uplink-members"), &paths.members_dir)?;
-    restore_dir_atomic(&backup.join("uplink-engine"), &paths.engine_dir)?;
+    restore_dir_atomic(&backup.join("members"), dst_members)?;
+    restore_dir_atomic(&backup.join("engine"), dst_engine)?;
     Ok(manifest)
 }
 
@@ -837,45 +909,51 @@ fn restart_restored_stack(
     marker: &SetupMarker,
     manifest: &BackupManifest,
 ) -> anyhow::Result<()> {
-    if paths.members_dir.is_dir() {
-        ops.chown_uplink_net(&paths.members_dir)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&paths.members_dir, fs::Permissions::from_mode(0o700));
-        }
-    }
-    if paths.engine_dir.is_dir() {
-        ops.chown_uplink_net(&paths.engine_dir)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&paths.engine_dir, fs::Permissions::from_mode(0o700));
+    let legacy_layout = manifest.stack != "langate_server";
+    let user = if legacy_layout { LEGACY_SERVICE_USER } else { SERVICE_USER };
+    let members_dir = if legacy_layout { &paths.legacy_members_dir } else { &paths.members_dir };
+    let engine_dir = if legacy_layout { &paths.legacy_engine_dir } else { &paths.engine_dir };
+
+    for dir in [members_dir, engine_dir] {
+        if dir.is_dir() {
+            ops.chown_service_user(user, dir)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+            }
         }
     }
     ops.daemon_reload()?;
-    if manifest.stack == "legacy_python" {
-        ops.enable_and_start(&[
-            "uplink-engine.service",
-            "uplink-owner.socket",
-            "uplink-api.service",
-        ])?;
-        if manifest.nginx_was_active {
-            let _ = ops.enable_and_start(&["nginx"]);
+    match manifest.stack.as_str() {
+        "legacy_python" => {
+            ops.enable_and_start(&[
+                "uplink-engine.service",
+                "uplink-owner.socket",
+                "uplink-api.service",
+            ])?;
+            if manifest.nginx_was_active {
+                let _ = ops.enable_and_start(&["nginx"]);
+            }
+            if manifest.cert_timer_was_active {
+                let _ = ops.enable_and_start(&["uplink-certificate.timer"]);
+            }
+            ops.verify_legacy_stack(paths, marker, false)?;
         }
-        if manifest.cert_timer_was_active {
-            let _ = ops.enable_and_start(&["uplink-certificate.timer"]);
+        "legacy_rust_uplink" => {
+            ops.enable_and_start(LEGACY_RUST_SERVICES)?;
+            ops.verify_legacy_stack(paths, marker, true)?;
         }
-        ops.verify_legacy_stack(paths, marker)?;
-    } else {
-        ops.enable_and_start(NEW_SERVICES)?;
-        ops.verify_new_stack(paths, marker, SERVER_REVISION)?;
+        _ => {
+            ops.enable_and_start(NEW_SERVICES)?;
+            ops.verify_new_stack(paths, marker, SERVER_REVISION)?;
+        }
     }
     Ok(())
 }
 
-/// Executes an in-place upgrade or legacy rev 1..7 -> rev 8 (`langate-server`) migration
-/// with full atomic backup and automatic rollback on failure.
+/// Executes an in-place upgrade or legacy `/opt/uplink` (Python rev 1..7 or pre-rename rev 8) ->
+/// canonical `/opt/langate` migration with full atomic backup and automatic rollback on failure.
 pub fn execute_upgrade(
     paths: &DeployPaths,
     ops: &dyn SystemOps,
@@ -887,12 +965,12 @@ pub fn execute_upgrade(
     fs::create_dir_all(job)?;
     let pending = paths.work_dir.join("pending");
     let backup = job.join("backup");
-    let maintenance = paths.app_dir.join(".update-in-progress");
     let mut stage = "prepare";
     let mut stopped = false;
     let mut finished = false;
     let mut recovering = false;
     let mut parsed_marker: Option<SetupMarker> = None;
+    let mut active_maintenance: Option<PathBuf> = None;
 
     let run_result: anyhow::Result<()> = (|| {
         write_event(job, stage, json!({ "target": target_version }));
@@ -901,7 +979,14 @@ pub fn execute_upgrade(
         }
         ops.verify_trusted_dirs(paths)?;
 
-        let actual_host = fs::read_to_string(paths.app_dir.join(".public-host"))
+        let legacy_layout = !paths.app_dir.join(".public-host").is_file()
+            && paths.legacy_app_dir.join(".public-host").is_file();
+        let src_app = if legacy_layout { &paths.legacy_app_dir } else { &paths.app_dir };
+        let src_env = if legacy_layout { &paths.legacy_env_file } else { &paths.env_file };
+        let maintenance = src_app.join(".update-in-progress");
+        active_maintenance = Some(maintenance.clone());
+
+        let actual_host = fs::read_to_string(src_app.join(".public-host"))
             .context("Missing .public-host")?
             .trim()
             .to_owned();
@@ -910,7 +995,7 @@ pub fn execute_upgrade(
         }
 
         let marker = SetupMarker::parse_json(
-            &fs::read_to_string(paths.app_dir.join(".setup.json"))
+            &fs::read_to_string(src_app.join(".setup.json"))
                 .context("Missing .setup.json")?,
         )?;
         parsed_marker = Some(marker.clone());
@@ -934,6 +1019,7 @@ pub fn execute_upgrade(
             restart_restored_stack(paths, ops, &marker, &manifest)?;
             let _ = fs::remove_file(&pending);
             let _ = fs::remove_file(&maintenance);
+            let _ = fs::remove_file(paths.app_dir.join(".update-in-progress"));
             write_event(
                 job,
                 "done",
@@ -943,7 +1029,7 @@ pub fn execute_upgrade(
             return Ok(());
         }
 
-        let revision_path = paths.app_dir.join("revision.txt");
+        let revision_path = src_app.join("revision.txt");
         let current_rev: Option<u16> = if revision_path.is_file() {
             Some(
                 fs::read_to_string(&revision_path)?
@@ -963,19 +1049,27 @@ pub fn execute_upgrade(
             bail!("Missing staged langate-server binary");
         }
 
-        let is_legacy = !paths.units_dir.join("langate-server.service").is_file()
+        let is_legacy_python = legacy_layout
+            && !paths.units_dir.join("langate-server.service").is_file()
             && (paths.units_dir.join("uplink-api.service").is_file()
-                || paths.app_dir.join("client_api.py").is_file());
+                || paths.legacy_app_dir.join("client_api.py").is_file());
+        let stack = if is_legacy_python {
+            "legacy_python"
+        } else if legacy_layout {
+            "legacy_rust_uplink"
+        } else {
+            "langate_server"
+        };
 
-        if is_legacy && !marker.external_tls && has_unrelated_nginx_sites(&paths.nginx_dir) {
+        if is_legacy_python && !marker.external_tls && has_unrelated_nginx_sites(&paths.nginx_dir) {
             bail!(
                 "Unrelated nginx sites are configured on ports 80/443; migration stopped safely before making changes"
             );
         }
 
-        // Fast path: already on same target version with identical binary.
+        // Fast path: already on canonical /opt/langate at target revision with identical binary.
         let installed_bin = paths.app_dir.join("bin").join("langate-server");
-        if !is_legacy
+        if !legacy_layout
             && current_rev == Some(target_version)
             && installed_bin.is_file()
             && fs::read(&installed_bin)? == fs::read(staged_binary)?
@@ -1002,13 +1096,16 @@ pub fn execute_upgrade(
 
         stopped = true;
         atomic_write_text(&maintenance, "\n", 0o644)?;
-        if is_legacy {
+        if is_legacy_python {
+            ops.stop_units(LEGACY_SERVICES)?;
+        } else if legacy_layout {
+            ops.stop_units(LEGACY_RUST_SERVICES)?;
             ops.stop_units(LEGACY_SERVICES)?;
         } else {
             ops.stop_units(NEW_SERVICES)?;
         }
 
-        let _manifest = save_backup(paths, ops, &backup, is_legacy)?;
+        let _manifest = save_backup(paths, ops, &backup, stack)?;
         let job_id = job
             .file_name()
             .and_then(|s| s.to_str())
@@ -1018,18 +1115,59 @@ pub fn execute_upgrade(
         stage = "apply";
         write_event(job, stage, json!({}));
 
-        let existing_env = fs::read_to_string(&paths.env_file)
+        ops.ensure_service_user(SERVICE_USER)?;
+
+        let existing_env = fs::read_to_string(src_env)
             .ok()
             .map(|raw| parse_env_file(&raw))
             .unwrap_or_default();
         let listen_port = existing_env
-            .get("UPLINK_LISTEN_PORT")
+            .get("LANGATE_LISTEN_PORT")
+            .or_else(|| existing_env.get("UPLINK_LISTEN_PORT"))
             .and_then(|v| v.parse::<u16>().ok())
             .filter(|v| *v > 0)
             .unwrap_or(9993);
 
-        if is_legacy && !marker.external_tls {
-            // Bootstrap valid legacy certbot certificate into /var/lib/uplink-engine/acme/
+        if legacy_layout {
+            fs::create_dir_all(paths.app_dir.join("bin"))?;
+            atomic_write_text(&paths.app_dir.join(".public-host"), &actual_host, 0o644)?;
+            atomic_write_text(&paths.app_dir.join(".setup.json"), &marker.to_json(), 0o600)?;
+            atomic_write_text(&paths.app_dir.join(".update-in-progress"), "\n", 0o644)?;
+
+            if paths.legacy_members_dir.is_dir() {
+                if paths.members_dir.exists() {
+                    let _ = fs::remove_dir_all(&paths.members_dir);
+                }
+                copy_dir_recursive(&paths.legacy_members_dir, &paths.members_dir)?;
+                ops.chown_service_user(SERVICE_USER, &paths.members_dir)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = fs::set_permissions(&paths.members_dir, fs::Permissions::from_mode(0o700));
+                }
+            }
+            if paths.legacy_engine_dir.is_dir() {
+                if paths.engine_dir.exists() {
+                    let _ = fs::remove_dir_all(&paths.engine_dir);
+                }
+                copy_dir_recursive(&paths.legacy_engine_dir, &paths.engine_dir)?;
+                // Drop old rendered networks/*.toml so EasyTier regenerates paths under /var/lib/langate-engine.
+                let nets_dir = paths.engine_dir.join("networks");
+                if nets_dir.is_dir() {
+                    let _ = fs::remove_dir_all(&nets_dir);
+                }
+                fs::create_dir_all(&nets_dir)?;
+                ops.chown_service_user(SERVICE_USER, &paths.engine_dir)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = fs::set_permissions(&paths.engine_dir, fs::Permissions::from_mode(0o700));
+                }
+            }
+        }
+
+        if is_legacy_python && !marker.external_tls {
+            // Bootstrap valid legacy certbot certificate into /var/lib/langate-engine/acme/
             // BEFORE stopping nginx so langate-server starts HTTPS instantaneously.
             let legacy_chain = paths.legacy_cert_dir.join("fullchain.pem");
             let legacy_key = paths.legacy_cert_dir.join("privkey.pem");
@@ -1038,7 +1176,7 @@ pub fn execute_upgrade(
                 fs::create_dir_all(&acme_dir)?;
                 copy_file_atomic(&legacy_chain, &acme_dir.join("fullchain.pem"), 0o644)?;
                 copy_file_atomic(&legacy_key, &acme_dir.join("privkey.pem"), 0o600)?;
-                let _ = ops.chown_uplink_net(&acme_dir);
+                let _ = ops.chown_service_user(SERVICE_USER, &acme_dir);
             }
             ops.stop_units(&["uplink-certificate.timer", "uplink-certificate.service", "nginx"])?;
             ops.disable_units(&["uplink-certificate.timer", "nginx"])?;
@@ -1046,13 +1184,8 @@ pub fn execute_upgrade(
             let _ = fs::remove_file(paths.nginx_dir.join("conf.d").join("uplink-https.conf"));
         }
 
-        if is_legacy {
-            ops.disable_units(&[
-                "uplink-engine.service",
-                "uplink-rpc-guard.service",
-                "uplink-owner.service",
-                "uplink-api.service",
-            ])?;
+        if legacy_layout {
+            ops.disable_units(LEGACY_SERVICES)?;
         }
 
         copy_file_atomic(staged_binary, &installed_bin, 0o755)?;
@@ -1067,7 +1200,7 @@ pub fn execute_upgrade(
             0o600,
         )?;
         atomic_write_text(
-            &paths.units_dir.join("uplink-owner.socket"),
+            &paths.units_dir.join("langate-owner.socket"),
             render_owner_socket_unit(),
             0o644,
         )?;
@@ -1086,22 +1219,15 @@ pub fn execute_upgrade(
 
         let _ = fs::remove_file(&pending);
         let _ = fs::remove_file(&maintenance);
-        if is_legacy {
-            for name in LEGACY_SOURCES {
-                if *name != "revision.txt" {
-                    let _ = fs::remove_file(paths.app_dir.join(name));
-                }
-            }
-            for unit in [
-                "uplink-engine.service",
-                "uplink-rpc-guard.service",
-                "uplink-owner.service",
-                "uplink-api.service",
-                "uplink-certificate.service",
-                "uplink-certificate.timer",
-            ] {
+        let _ = fs::remove_file(paths.app_dir.join(".update-in-progress"));
+        if legacy_layout {
+            for unit in LEGACY_SERVICES.iter().chain(LEGACY_CERT_UNITS.iter()) {
                 let _ = fs::remove_file(paths.units_dir.join(unit));
             }
+            let _ = fs::remove_file(&paths.legacy_env_file);
+            let _ = fs::remove_dir_all(&paths.legacy_app_dir);
+            let _ = fs::remove_dir_all(&paths.legacy_members_dir);
+            let _ = fs::remove_dir_all(&paths.legacy_engine_dir);
             let _ = ops.daemon_reload();
         }
         write_event(
@@ -1136,7 +1262,10 @@ pub fn execute_upgrade(
                     ops.enable_and_start(LEGACY_SERVICES)?;
                 }
                 let _ = fs::remove_file(&pending);
-                let _ = fs::remove_file(&maintenance);
+                if let Some(m) = &active_maintenance {
+                    let _ = fs::remove_file(m);
+                }
+                let _ = fs::remove_file(paths.app_dir.join(".update-in-progress"));
                 Ok(())
             })();
             match rollback_res {
@@ -1215,8 +1344,11 @@ pub fn run_install_setup(staged_binary: &Path, request: &Value) -> anyhow::Resul
         bail!("The VPS requires systemd");
     }
 
-    let endpoint_path = paths.app_dir.join(".public-host");
-    let setup_marker_path = paths.app_dir.join(".setup.json");
+    let legacy_layout = !paths.app_dir.join(".public-host").is_file()
+        && paths.legacy_app_dir.join(".public-host").is_file();
+    let active_app_dir = if legacy_layout { &paths.legacy_app_dir } else { &paths.app_dir };
+    let endpoint_path = active_app_dir.join(".public-host");
+    let setup_marker_path = active_app_dir.join(".setup.json");
     if endpoint_path.is_file() && !external_tls {
         let prev = SetupMarker::parse_json(&fs::read_to_string(&setup_marker_path)?)?;
         if prev.ip != ip {
@@ -1251,13 +1383,11 @@ pub fn run_install_setup(staged_binary: &Path, request: &Value) -> anyhow::Resul
         stun_port,
     };
 
-    fs::create_dir_all(paths.app_dir.join("bin"))?;
-    ops.verify_trusted_dirs(&paths)?;
-
     let is_fresh = !setup_marker_path.is_file();
     if is_fresh {
         if paths.engine_dir.exists()
-            || paths.app_dir.join("instance.py").exists()
+            || paths.legacy_engine_dir.exists()
+            || paths.legacy_app_dir.join("instance.py").exists()
             || paths.units_dir.join("langate-server.service").exists()
         {
             bail!("Existing unmanaged Langate instance; installation stopped");
@@ -1270,34 +1400,12 @@ pub fn run_install_setup(staged_binary: &Path, request: &Value) -> anyhow::Resul
         }
     }
 
-    // Ensure uplink-net system user exists.
-    let has_user = Command::new("id")
-        .arg("uplink-net")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !has_user {
-        RealSystemOps::run_cmd(
-            "useradd",
-            &[
-                "--system",
-                "--user-group",
-                "--no-create-home",
-                "--shell",
-                "/usr/sbin/nologin",
-                "uplink-net",
-            ],
-            30,
-        )?;
-    }
+    fs::create_dir_all(paths.app_dir.join("bin"))?;
+    ops.verify_trusted_dirs(&paths)?;
+    ops.ensure_service_user(SERVICE_USER)?;
 
-    // If this VPS already runs legacy Python (adding a 2nd room via Create), migrate it first!
-    let is_legacy = !paths.units_dir.join("langate-server.service").is_file()
-        && paths.units_dir.join("uplink-api.service").is_file();
-    if is_legacy {
+    // If this VPS already runs on legacy /opt/uplink (Python or pre-rename rev 8), migrate to /opt/langate first!
+    if legacy_layout {
         let job = paths.work_dir.join(uuid::Uuid::new_v4().simple().to_string());
         execute_upgrade(&paths, &ops, staged_binary, &job, &public_host, SERVER_REVISION)?;
     } else {
@@ -1305,8 +1413,8 @@ pub fn run_install_setup(staged_binary: &Path, request: &Value) -> anyhow::Resul
         if staged_binary != installed_bin {
             copy_file_atomic(staged_binary, &installed_bin, 0o755)?;
         }
-        atomic_write_text(&setup_marker_path, &marker.to_json(), 0o600)?;
-        atomic_write_text(&endpoint_path, &public_host, 0o644)?;
+        atomic_write_text(&paths.app_dir.join(".setup.json"), &marker.to_json(), 0o600)?;
+        atomic_write_text(&paths.app_dir.join(".public-host"), &public_host, 0o644)?;
         atomic_write_text(
             &paths.app_dir.join("revision.txt"),
             &format!("{SERVER_REVISION}\n"),
@@ -1314,7 +1422,7 @@ pub fn run_install_setup(staged_binary: &Path, request: &Value) -> anyhow::Resul
         )?;
         atomic_write_text(&paths.env_file, &render_env_file(&marker, 9993), 0o600)?;
         atomic_write_text(
-            &paths.units_dir.join("uplink-owner.socket"),
+            &paths.units_dir.join("langate-owner.socket"),
             render_owner_socket_unit(),
             0o644,
         )?;
