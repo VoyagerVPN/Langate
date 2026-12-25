@@ -79,7 +79,7 @@ pub fn bind(ui: &RoomWindow, path: &Path) {
                 Some(access) => vps::upgrade(vps::Upgrade { server, access }, &path, on_step),
                 None => vps::upgrade_saved(server, &path, on_step),
             };
-            let rooms = settings::rooms(&path);
+            let rooms = settings::rooms_public(&path);
             let _ = complete.upgrade_in_event_loop(move |ui| {
                 let api = ui.global::<VpsUi>();
                 match result {
@@ -142,7 +142,7 @@ pub fn bind(ui: &RoomWindow, path: &Path) {
                     let _ =
                         weak.upgrade_in_event_loop(move |ui| ui.global::<VpsUi>().set_step(step));
                 });
-                let rooms = settings::rooms(&path);
+                let rooms = settings::rooms_public(&path);
                 let _ = weak.upgrade_in_event_loop(move |ui| {
                     let api = ui.global::<VpsUi>();
                     match result {

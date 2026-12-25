@@ -75,7 +75,7 @@ pub fn run(ui: &RoomWindow, scene: &str) -> Result<(), Box<dyn std::error::Error
         serde_json::to_vec(&serde_json::json!({"rooms": invite::NETWORKS}))?,
     )?;
     ui.set_nickname("Ranazy".into());
-    apply_rooms(ui, settings::rooms(&prefs)?);
+    apply_rooms(ui, settings::rooms_public(&prefs)?);
     apply_language(ui, "ru");
     let update = ui.global::<UpdateUi>();
     update.set_target(

@@ -63,7 +63,7 @@ pub(super) fn refresh(ui: &RoomWindow, rooms: &[settings::Room]) {
 }
 
 fn inspect(ui: &RoomWindow, path: &Path, reference: &str) -> io::Result<()> {
-    let rooms = settings::rooms(path)?;
+    let rooms = settings::rooms_public(path)?;
     let (network, id) = reference.split_once('#').ok_or(io::ErrorKind::InvalidInput)?;
     let Some(room) = rooms.iter().find(|r| r.url == network) else { return Ok(()) };
     let Some(live) = &room.live else { return Ok(()) };
@@ -135,7 +135,7 @@ pub(super) fn bind(ui: &RoomWindow, path: &Rc<PathBuf>) {
             run_action(&ui, &prefs, selected, action.to_string(), ip.to_string());
             return;
         }
-        let result = settings::rooms(&prefs);
+        let result = settings::rooms_public(&prefs);
         let Ok(rooms) = result else { return };
         let Some(room) = rooms.iter().find(|r| r.url == selected) else { return };
         let Some(live) = &room.live else { return };
@@ -189,7 +189,7 @@ pub(super) fn bind(ui: &RoomWindow, path: &Rc<PathBuf>) {
         let prefs = prefs.as_ref().clone();
         std::thread::spawn(move || {
             let result = ssh_requests::approve(&prefs, &network, &id, administrator, seconds as u32)
-                .and_then(|_| settings::rooms(&prefs));
+                .and_then(|_| settings::rooms_public(&prefs));
             let _ = weak.upgrade_in_event_loop(move |ui| {
                 let ssh = ui.global::<SshUi>();
                 ssh.set_working(false);
@@ -229,7 +229,7 @@ fn run_action(ui: &RoomWindow, prefs: &Path, network: String, action: String, ta
             "reject" => ssh_requests::Action::Reject(&target),
             _ => ssh_requests::Action::Revoke(&target),
         };
-        let outcome = ssh_requests::apply(&prefs, &network, command).and_then(|_| settings::rooms(&prefs));
+        let outcome = ssh_requests::apply(&prefs, &network, command).and_then(|_| settings::rooms_public(&prefs));
         let _ = weak.upgrade_in_event_loop(move |ui| {
             let ssh = ui.global::<SshUi>();
             ssh.set_working(false);
@@ -249,4 +249,71 @@ fn run_action(ui: &RoomWindow, prefs: &Path, network: String, action: String, ta
             }
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slint::platform::{
+        Platform, WindowAdapter,
+        software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+    };
+
+    struct Screen;
+    impl Platform for Screen {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+        }
+    }
+
+    #[test]
+    fn ssh_review_and_inspect_skip_dpapi_decryption() {
+        let _ = slint::platform::set_platform(Box::new(Screen));
+        let prefs = tempfile::tempdir().unwrap();
+        let file = Rc::new(prefs.path().join("prefs.json"));
+        let url = "uplink://qa.example/networks/ab";
+        let live = serde_json::json!({
+            "host": "qa.example",
+            "id": "ab",
+            "node": "alice",
+            "name": "Alpha Net",
+            "session": "",
+            "session_dpapi": "not-valid-dpapi",
+            "own_ip": "10.144.0.1",
+            "rows": [
+                {"node": "alice", "nick": "Alice", "ip": "10.144.0.1", "present": true, "role": "owner"},
+                {"node": "bob", "nick": "Bob", "ip": "10.144.0.2", "present": true, "role": "member"}
+            ],
+            "ssh_requests": [
+                {"id": "req-pending", "requester": "bob", "recipient": "alice", "state": "pending", "occurred_at": 100},
+                {"id": "req-granted", "requester": "bob", "recipient": "alice", "state": "granted", "occurred_at": 90},
+                {"id": "req-outgoing", "requester": "alice", "recipient": "bob", "state": "pending", "occurred_at": 80}
+            ]
+        });
+        std::fs::write(&*file, serde_json::json!({"rooms": [url], "live": {url: live}}).to_string()).unwrap();
+        assert!(settings::rooms(&file).is_err());
+        assert_eq!(settings::rooms_public(&file).unwrap().len(), 1);
+
+        let ui = RoomWindow::new().unwrap();
+        bind(&ui, &file);
+        ui.set_invite_url(url.into());
+
+        ui.invoke_ssh_member("review".into(), "10.144.0.2".into());
+        let ssh = ui.global::<SshUi>();
+        assert_eq!(ssh.get_active_id().as_str(), format!("{url}#req-pending"));
+        assert_eq!(ssh.get_requester().as_str(), "Bob");
+        assert_eq!(ssh.get_network_name().as_str(), "Alpha Net");
+        assert_eq!(ssh.get_initials().as_str(), "AN");
+        assert!(ssh.get_error().is_empty());
+
+        ssh.set_active_id("".into());
+        inspect(&ui, &file, &format!("{url}#req-granted")).unwrap();
+        assert!(ssh.get_active_id().is_empty());
+        inspect(&ui, &file, &format!("{url}#req-outgoing")).unwrap();
+        assert!(ssh.get_active_id().is_empty());
+        assert_eq!(inspect(&ui, &file, "missing-delimiter").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+
+        ui.invoke_ssh_member("review".into(), "10.144.0.99".into());
+        assert!(ssh.get_active_id().is_empty());
+    }
 }

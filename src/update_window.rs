@@ -45,7 +45,7 @@ fn apply(ui: &RoomWindow, state: Status, profile: &Path) {
     update.set_target(state.target.into());
     update.set_percent(state.percent.into());
     if update.get_server_revision_offered() != previous_revision
-        && let Ok(rooms) = settings::rooms(profile)
+        && let Ok(rooms) = settings::rooms_public(profile)
     {
         crate::vps_window::refresh_notices(ui, &rooms);
     }
@@ -89,4 +89,114 @@ pub fn bind(window: &RoomWindow, profile: &Path) -> io::Result<()> {
         }
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::NoticesUi;
+    use slint::platform::{
+        Platform, WindowAdapter,
+        software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+    };
+    use slint::Model;
+    use std::rc::Rc;
+
+    struct Screen;
+    impl Platform for Screen {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+        }
+    }
+
+    #[test]
+    fn update_status_refreshes_server_notices_without_dpapi_decryption() {
+        let _ = slint::platform::set_platform(Box::new(Screen));
+        let prefs = tempfile::tempdir().unwrap();
+        let file = prefs.path().join("prefs.json");
+        let offered = langate::vps::server_revision().saturating_add(1);
+        let old_url = "uplink://old.example/networks/a1";
+        let guest_url = "uplink://guest.example/networks/b2";
+        let fresh_url = "uplink://fresh.example/networks/c3";
+        let make_live = |host, id, name, own_ip, owner_ip, revision| {
+            serde_json::json!({
+                "host": host,
+                "id": id,
+                "node": "alice",
+                "name": name,
+                "session": "",
+                "session_dpapi": "not-valid-dpapi",
+                "own_ip": own_ip,
+                "availability": "available",
+                "server_revision": revision,
+                "rows": [
+                    {"node": "owner", "nick": "Owner", "ip": owner_ip, "present": true, "role": "owner"},
+                    {"node": "alice", "nick": "Alice", "ip": own_ip, "present": true, "role": if own_ip == owner_ip { "owner" } else { "member" }}
+                ]
+            })
+        };
+        std::fs::write(
+            &file,
+            serde_json::json!({
+                "rooms": [old_url, guest_url, fresh_url],
+                "live": {
+                    old_url: make_live("old.example", "a1", "Old Net", "10.144.0.1", "10.144.0.1", 1),
+                    guest_url: make_live("guest.example", "b2", "Guest Net", "10.144.0.2", "10.144.0.1", 1),
+                    fresh_url: make_live("fresh.example", "c3", "Fresh Net", "10.144.0.1", "10.144.0.1", offered),
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert!(settings::rooms(&file).is_err());
+        assert_eq!(settings::rooms_public(&file).unwrap().len(), 3);
+
+        let ui = RoomWindow::new().unwrap();
+        apply(
+            &ui,
+            Status {
+                phase: Phase::Found,
+                target: "9.9.9".into(),
+                notes: String::new(),
+                percent: 0,
+                failure: None,
+                target_server_revision: Some(offered),
+            },
+            &file,
+        );
+        let notices = ui.global::<NoticesUi>();
+        let updates: Vec<_> = notices.get_server_updates().iter().collect();
+        assert!(notices.get_server_unread());
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].server.as_str(), "old.example");
+        assert_eq!(updates[0].network.as_str(), old_url);
+        assert_eq!(updates[0].name.as_str(), "Old Net");
+        assert_eq!(updates[0].revision, 1);
+
+        std::fs::write(
+            &file,
+            serde_json::json!({
+                "rooms": [old_url],
+                "live": {
+                    old_url: make_live("old.example", "a1", "Old Net", "10.144.0.1", "10.144.0.1", langate::vps::server_revision()),
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        apply(
+            &ui,
+            Status {
+                phase: Phase::Current,
+                target: String::new(),
+                notes: String::new(),
+                percent: 0,
+                failure: None,
+                target_server_revision: None,
+            },
+            &file,
+        );
+        assert_eq!(notices.get_server_updates().row_count(), 0);
+        assert!(!notices.get_server_unread());
+    }
 }

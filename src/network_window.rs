@@ -197,7 +197,7 @@ pub(super) fn bind_network(window: &RoomWindow, prefs: Rc<PathBuf>) {
                     if ui.get_invite_url().as_str() != url {
                         return;
                     }
-                    match result.and_then(|_| settings::rooms(&path)) {
+                    match result.and_then(|_| settings::rooms_public(&path)) {
                         Ok(rooms) => {
                             if matches!(action.as_str(), "transfer" | "remove")
                                 || action == "avatar" && net.get_modal() == "crop"
@@ -220,7 +220,7 @@ pub(super) fn bind_network(window: &RoomWindow, prefs: Rc<PathBuf>) {
             return;
         }
         let result = settings::network_action(&profile, &url, &action, &value);
-        match result.and_then(|()| settings::rooms(&profile)) {
+        match result.and_then(|()| settings::rooms_public(&profile)) {
             Ok(rooms) => {
                 if matches!(action.as_str(), "avatar" | "transfer" | "remove") {
                     net.invoke_close_modal();
