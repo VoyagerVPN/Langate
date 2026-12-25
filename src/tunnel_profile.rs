@@ -52,6 +52,7 @@ ipv4 = "{ip}/24"
 dhcp = false
 listeners = []
 stun_servers = []
+tcp_stun_servers = []
 routes = []
 [[peer]]
 uri = "udp://{endpoint}"
@@ -66,6 +67,8 @@ dev_name = "Langate"
 private_mode = true
 enable_ipv6 = false
 disable_upnp = true
+disable_p2p = true
+disable_tcp_hole_punching = true
 bind_device = false
 "#
         ))

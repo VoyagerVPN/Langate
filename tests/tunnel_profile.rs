@@ -12,6 +12,15 @@ fn the_service_accepts_only_member_profiles_with_a_private_virtual_ip() {
         .unwrap();
     assert!(config.contains("dev_name = \"Langate\""));
     assert!(config.contains("ipv4 = \"10.7.9.2/24\""));
+    let (top, flags) = config.split_once("[flags]").unwrap();
+    assert!(top.lines().any(|line| line == "stun_servers = []"));
+    assert!(top.lines().any(|line| line == "tcp_stun_servers = []"));
+    assert!(flags.lines().any(|line| line == "disable_p2p = true"));
+    assert!(
+        flags
+            .lines()
+            .any(|line| line == "disable_tcp_hole_punching = true")
+    );
     grant["ip"] = "8.8.8.8".into();
     assert!(
         serde_json::from_value::<Profile>(grant.clone())

@@ -31,6 +31,17 @@ if (!(Test-Path -LiteralPath "$source/.extracted")) {
     if ($LASTEXITCODE) { throw 'Cannot extract EasyTier sources' }
     New-Item -ItemType File "$source/.extracted" -Force | Out-Null
 }
+# Upstream EasyTier 2.7.1 replies to non-Request STUN packets with 0xdeadbeef TID, causing 0x0101 ping-pong.
+$responder=Join-Path $upstream 'easytier-core/src/connectivity/stun/responder.rs'
+$utf8NoBom=[Text.UTF8Encoding]::new($false)
+$responderText=[IO.File]::ReadAllText($responder,$utf8NoBom)
+$stunGuardOld='if tid.as_bytes()[0..4] != [0xde, 0xad, 0xbe, 0xef]'
+$stunGuardNew='if req_msg.class() != MessageClass::Request || tid.as_bytes()[0..4] != [0xde, 0xad, 0xbe, 0xef]'
+if ($responderText.Contains($stunGuardOld)) {
+    [IO.File]::WriteAllText($responder,$responderText.Replace($stunGuardOld,$stunGuardNew),$utf8NoBom)
+} elseif (!$responderText.Contains($stunGuardNew)) {
+    throw "Expected STUN responder guard not found in $responder"
+}
 $dest=Join-Path $upstream 'easytier/src/bin'
 New-Item -ItemType Directory -Force $dest | Out-Null
 $entry=Join-Path $repo 'transport/windows/langate-engine.rs'

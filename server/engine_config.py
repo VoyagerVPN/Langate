@@ -69,6 +69,7 @@ no_tun = {str(not host_tun).lower()}
 private_mode = true
 enable_ipv6 = false
 disable_upnp = true
+disable_p2p = true
 bind_device = false
 ''')
     relay = secret(state / "relay.secret")
