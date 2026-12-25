@@ -837,6 +837,22 @@ fn restart_restored_stack(
     marker: &SetupMarker,
     manifest: &BackupManifest,
 ) -> anyhow::Result<()> {
+    if paths.members_dir.is_dir() {
+        ops.chown_uplink_net(&paths.members_dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&paths.members_dir, fs::Permissions::from_mode(0o700));
+        }
+    }
+    if paths.engine_dir.is_dir() {
+        ops.chown_uplink_net(&paths.engine_dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&paths.engine_dir, fs::Permissions::from_mode(0o700));
+        }
+    }
     ops.daemon_reload()?;
     if manifest.stack == "legacy_python" {
         ops.enable_and_start(&[
@@ -1388,6 +1404,7 @@ pub fn launch_upgrade_detached(staged_binary: &Path, request: &Value) -> anyhow:
     )?;
     atomic_write_text(&paths.work_dir.join("current"), &job_id, 0o600)?;
 
+    let _ = RealSystemOps::run_cmd("systemctl", &["reset-failed", UPGRADE_UNIT], 10);
     RealSystemOps::run_cmd(
         "systemd-run",
         &[
@@ -1396,6 +1413,8 @@ pub fn launch_upgrade_detached(staged_binary: &Path, request: &Value) -> anyhow:
             &format!("--unit={UPGRADE_UNIT}"),
             "--property=Restart=on-failure",
             "--property=RestartSec=1s",
+            "--property=StartLimitBurst=3",
+            "--property=StartLimitIntervalSec=60",
             &job_bin.to_string_lossy(),
             "upgrade-job",
             &job.to_string_lossy(),
@@ -1405,6 +1424,19 @@ pub fn launch_upgrade_detached(staged_binary: &Path, request: &Value) -> anyhow:
 
     println!("{}", json!({ "stage": "queued", "job": job_id }));
     io::stdout().flush()?;
+
+    let unit_running = || -> bool {
+        Command::new("systemctl")
+            .args(["show", "--property=ActiveState", "--value", UPGRADE_UNIT])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| matches!(s.trim(), "active" | "activating" | "reloading"))
+            .unwrap_or(false)
+    };
 
     let events_path = job.join("events.jsonl");
     let mut offset: u64 = 0;
@@ -1431,7 +1463,7 @@ pub fn launch_upgrade_detached(staged_binary: &Path, request: &Value) -> anyhow:
             }
         }
         std::thread::sleep(Duration::from_millis(500));
-        if !ops.is_unit_active(UPGRADE_UNIT) {
+        if !unit_running() {
             // Drain any final line written right before unit exit.
             if let Ok(content) = fs::read_to_string(&events_path) {
                 if content.len() as u64 > offset {

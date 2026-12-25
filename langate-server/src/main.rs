@@ -16,17 +16,18 @@ use langate_server::{
     deploy,
     engine::EngineBackend,
     http_api::{ClientApiState, build_client_router},
-    owner_api::OwnerApiState,
     stun::serve_udp_stun,
 };
+#[cfg(unix)]
+use langate_server::owner_api::OwnerApiState;
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("langate_server=info,warn")),
         )
         .with_target(false)
         .init();
@@ -37,9 +38,18 @@ async fn main() -> anyhow::Result<()> {
             println!("langate-server {} (revision {})", env!("CARGO_PKG_VERSION"), SERVER_REVISION);
             Ok(())
         }
-        Some("serve") | None => run_serve().await,
-        Some("healthcheck") => run_healthcheck(&args[2..]).await,
-        Some("owner-call") => run_owner_call(&args[2..]).await,
+        Some("serve") | None => tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()?
+            .block_on(run_serve()),
+        Some("healthcheck") => tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(run_healthcheck(&args[2..])),
+        Some("owner-call") => tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(run_owner_call(&args[2..])),
         Some("install") => run_install_cmd(&args[2..]),
         Some("upgrade") => run_upgrade_cmd(&args[2..]),
         Some("upgrade-job") => run_upgrade_job_cmd(&args[2..]),

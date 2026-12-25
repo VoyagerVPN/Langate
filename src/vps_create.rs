@@ -425,7 +425,7 @@ fn upload_binary_over_ssh(
     let b64 = STANDARD.encode(compressed);
 
     let slow_link = !c.public_host.is_empty() || c.port != 22;
-    let line_width = if slow_link { 1024 } else { 8192 };
+    let line_width = if slow_link { 4096 } else { 8192 };
     let chunks: Vec<&[u8]> = b64.as_bytes().chunks(line_width).collect();
     writeln!(input, "{} {}", chunks.len(), raw_sha)?;
     input.flush()?;
@@ -433,9 +433,9 @@ fn upload_binary_over_ssh(
     for (idx, chunk) in chunks.iter().enumerate() {
         input.write_all(chunk)?;
         input.write_all(b"\n")?;
-        if slow_link && idx % 8 == 7 {
+        if slow_link && idx % 3 == 2 {
             input.flush()?;
-            thread::sleep(Duration::from_millis(25));
+            thread::sleep(Duration::from_millis(250));
         }
     }
     input.flush()

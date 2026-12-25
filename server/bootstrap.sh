@@ -93,13 +93,12 @@ if [ "$have_binary" = "0" ]; then
         ''|*[!0-9]*) fail "Invalid binary upload frame" ;;
     esac
     b64_file="$work/binary.gz.b64"
-    : > "$b64_file"
     i=0
     while [ "$i" -lt "$b64_lines" ]; do
         IFS= read -r chunk || fail "Binary upload interrupted"
-        printf '%s\n' "$chunk" >> "$b64_file"
+        printf '%s\n' "$chunk"
         i=$((i + 1))
-    done
+    done > "$b64_file"
     base64 -d < "$b64_file" | gzip -dc > "$staged" 2>/dev/null || fail "Could not decode uploaded server binary"
     rm -f "$b64_file"
     got_sha=$(sha256_of "$staged" 2>/dev/null || true)
