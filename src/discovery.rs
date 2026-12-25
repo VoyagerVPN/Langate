@@ -34,6 +34,20 @@ struct Address {
     rest: [u32; 15],
 }
 
+const SSDP_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 250);
+
+// Исключаем link-local (224.0.0.0/24) и постоянную системную подписку Windows SSDP,
+// чтобы не держать WinDivert открытым без активных игровых мультикаст-групп.
+fn is_discovery_group(group: Ipv4Addr) -> bool {
+    group.is_multicast() && group.octets()[..3] != [224, 0, 0] && group != SSDP_GROUP
+}
+
+fn capture_filter(index: u32) -> String {
+    format!(
+        "inbound and !impostor and ifIdx == {index} and udp and ip.DstAddr >= 224.0.1.0 and ip.DstAddr <= 239.255.255.255 and ip.DstAddr != {SSDP_GROUP}"
+    )
+}
+
 fn overlay_index() -> Option<u32> {
     let mut luid = NET_LUID_LH::default();
     let mut index = 0;
@@ -59,7 +73,7 @@ fn subscriptions(overlay: u32) -> io::Result<Groups> {
                 continue;
             }
             let group = Ipv4Addr::from(row.Address.Ipv4.sin_addr.S_un.S_addr.to_ne_bytes());
-            if group.is_multicast() && group.octets()[..3] != [224, 0, 0] {
+            if is_discovery_group(group) {
                 groups.entry(group).or_default().insert(row.InterfaceIndex);
             }
         }
@@ -129,9 +143,7 @@ impl Capture {
                 *module.get(b"WinDivertClose").map_err(io::Error::other)?,
             )
         };
-        let filter = CString::new(format!(
-            "inbound and !impostor and ifIdx == {index} and udp and ip.DstAddr >= 224.0.1.0 and ip.DstAddr <= 239.255.255.255"
-        ))?;
+        let filter = CString::new(capture_filter(index))?;
         // SNIFF | RECV_ONLY: исходные пакеты продолжают обычную доставку Windows.
         let rx = unsafe { open(filter.as_ptr(), 0, 0, 1 | 4) };
         if rx == -1 {
@@ -275,5 +287,36 @@ mod tests {
             assert!(state.targets(&other).is_none());
         }
         assert_eq!(std::mem::size_of::<Address>(), 80);
+    }
+
+    #[test]
+    fn discovery_group_filter_excludes_link_local_and_ssdp() {
+        for last in 0..=255 {
+            assert!(!is_discovery_group(Ipv4Addr::new(224, 0, 0, last)));
+        }
+        assert!(!is_discovery_group(Ipv4Addr::new(239, 255, 255, 250)));
+        for non_multicast in [
+            Ipv4Addr::UNSPECIFIED,
+            Ipv4Addr::new(10, 181, 1, 2),
+            Ipv4Addr::new(223, 255, 255, 255),
+            Ipv4Addr::new(240, 0, 0, 0),
+            Ipv4Addr::BROADCAST,
+        ] {
+            assert!(!is_discovery_group(non_multicast));
+        }
+        for allowed in [
+            Ipv4Addr::new(224, 0, 1, 0),
+            Ipv4Addr::new(224, 0, 2, 60),
+            Ipv4Addr::new(239, 213, 1, 9),
+            Ipv4Addr::new(239, 255, 255, 249),
+            Ipv4Addr::new(239, 255, 255, 251),
+            Ipv4Addr::new(239, 255, 255, 255),
+        ] {
+            assert!(is_discovery_group(allowed));
+        }
+        let filter = capture_filter(17);
+        assert!(filter.contains("ifIdx == 17"));
+        assert!(filter.contains("ip.DstAddr >= 224.0.1.0 and ip.DstAddr <= 239.255.255.255"));
+        assert!(filter.contains("ip.DstAddr != 239.255.255.250"));
     }
 }
