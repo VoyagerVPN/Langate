@@ -254,7 +254,9 @@ fn refresh_transport_with(
     path: &Path,
     service_power: impl FnOnce(bool) -> io::Result<()>,
 ) -> io::Result<bool> {
-    if !read_raw(path)?["pending_power"].is_boolean() && !rooms(path)?.iter().any(|r| r.live.is_some())
+    let prefs = read_raw(path)?;
+    if !prefs["pending_power"].is_boolean()
+        && !collect_rooms(&prefs, true)?.iter().any(|r| r.live.is_some())
     {
         return Ok(false);
     }
@@ -266,9 +268,13 @@ fn refresh_transport_with(
         }
         changed = true;
     }
-    let enabled = options(path)?.enabled;
-    let started = read_raw(path)?["adapter_started_at"].as_u64();
-    let nick = nickname(path, &crate::peers::windows_name())?;
+    let prefs = read_raw(path)?;
+    if !collect_rooms(&prefs, true)?.iter().any(|r| r.live.is_some()) {
+        return Ok(changed);
+    }
+    let enabled = options_from(&prefs)?.enabled;
+    let started = prefs["adapter_started_at"].as_u64();
+    let nick = nickname_from(&prefs, &crate::peers::windows_name());
     for mut live in rooms(path)?.into_iter().filter_map(|room| room.live) {
         let key = live.key();
         let before = serde_json::to_value(&live)?;
@@ -658,8 +664,9 @@ fn apply_power(
     value: bool,
     service_power: impl FnOnce(bool) -> io::Result<()>,
 ) -> io::Result<PowerResult> {
-    let networks = rooms(path)?;
-    let previously_failed = read_raw(path)?["power_failure_reported"] == true;
+    let prefs = read_raw(path)?;
+    let networks = collect_rooms(&prefs, true)?;
+    let previously_failed = prefs["power_failure_reported"] == true;
     let desired = if value { "on" } else { "off" };
     if (networks.is_empty() || networks.iter().any(|room| room.live.is_some()))
         && let Err(error) = service_power(value)
@@ -667,14 +674,14 @@ fn apply_power(
         diagnostics::failure(path, "service_power", format_args!(" desired={desired}"), &error);
         let changed = !previously_failed;
         if changed {
-            update(path, |prefs| {
+            update_raw(path, |prefs| {
                 prefs["power_failure_reported"] = Value::Bool(true);
                 Ok(())
             })?;
         }
         return Ok(PowerResult::Failed { error, changed });
     }
-    update(path, |prefs| {
+    update_raw(path, |prefs| {
         if value {
             mark_adapter_start(prefs);
         }
@@ -803,12 +810,13 @@ pub fn complete_welcome(path: &Path, name: &str) -> io::Result<()> {
 }
 
 pub fn room_name(path: &Path) -> io::Result<String> {
-    let prefs = read(path)?;
+    let prefs = read_raw(path)?;
     let url = saved_urls(&prefs)?
         .first()
         .copied()
         .unwrap_or(crate::invite::INVITATION);
-    Ok(room_info(&prefs, url).name)
+    let live = parse_membership_public(&prefs["live"][url]).ok();
+    Ok(room_info_with_live(&prefs, url, live).name)
 }
 
 // В локальной модели адрес закреплён за участником и сохраняется при смене ника.
@@ -1044,6 +1052,153 @@ mod tests {
         for room in &snap.rooms {
             assert_eq!(room.live.as_ref().unwrap().session, "");
         }
+    }
+
+    #[test]
+    fn room_name_apply_power_and_refresh_precheck_skip_dpapi() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let dpapi_url = "uplink://example.org/networks/dpapi";
+        let legacy_url = "uplink://example.org/networks/legacy";
+
+        let sealed_live = serde_json::json!({
+            "host": "example.org", "id": "dpapi", "name": "Sealed", "node": "me",
+            "session": "", "session_dpapi": "not-valid-dpapi", "health": "critical", "rows": []
+        });
+        let legacy_live = serde_json::json!({
+            "host": "example.org", "id": "legacy", "name": "Envelope", "node": "me",
+            "session": {"dpapi": "not-valid-dpapi"}, "rows": []
+        });
+        fs::write(
+            &path,
+            serde_json::json!({
+                "rooms": [dpapi_url, legacy_url],
+                "live": { (dpapi_url): sealed_live, (legacy_url): legacy_live }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        // Невалидный DPAPI-конверт гарантирует, что любой вызов расшифровки завершится ошибкой.
+        assert!(rooms(&path).is_err());
+        assert_eq!(room_name(&path).unwrap(), "Sealed");
+
+        fs::write(
+            &path,
+            serde_json::json!({
+                "rooms": [legacy_url],
+                "live": { (legacy_url): legacy_live }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert!(rooms(&path).is_err());
+        assert_eq!(room_name(&path).unwrap(), "Envelope");
+
+        fs::write(
+            &path,
+            serde_json::json!({
+                "rooms": [crate::invite::COOP],
+                "pending": { (dpapi_url): sealed_live }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert!(rooms(&path).is_err());
+        assert_eq!(room_name(&path).unwrap(), "Кооп");
+        assert!(!refresh_transport_with(&path, |_| unreachable!("service_power must not run")).unwrap());
+
+        fs::write(
+            &path,
+            serde_json::json!({
+                "power": true,
+                "pending_power": false,
+                "rooms": [],
+                "pending": { (dpapi_url): sealed_live }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert!(rooms(&path).is_err());
+        let mut saw_power = None;
+        assert!(refresh_transport_with(&path, |enabled| {
+            saw_power = Some(enabled);
+            Ok(())
+        })
+        .unwrap());
+        assert_eq!(saw_power, Some(false));
+        assert!(!options(&path).unwrap().enabled);
+        let stored = read_raw(&path).unwrap();
+        assert!(stored["pending_power"].is_null());
+        assert_eq!(stored["pending"][dpapi_url]["session_dpapi"], "not-valid-dpapi");
+
+        fs::write(
+            &path,
+            serde_json::json!({
+                "power": false,
+                "pending_power": true,
+                "rooms": [dpapi_url],
+                "live": { (dpapi_url): sealed_live }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert!(rooms(&path).is_err());
+        let deny = |enabled: bool| {
+            assert!(enabled);
+            Err(io::Error::new(io::ErrorKind::PermissionDenied, "denied"))
+        };
+        assert!(refresh_transport_with(&path, deny).unwrap());
+        assert_eq!(options(&path).unwrap().health, "critical");
+        assert_eq!(read_raw(&path).unwrap()["live"][dpapi_url]["session_dpapi"], "not-valid-dpapi");
+        assert!(!refresh_transport_with(&path, deny).unwrap());
+
+        assert!(matches!(
+            apply_power(&path, true, |enabled| {
+                assert!(enabled);
+                Ok(())
+            })
+            .unwrap(),
+            PowerResult::Applied
+        ));
+        let after_power = read_raw(&path).unwrap();
+        assert_eq!(after_power["power"], true);
+        assert!(after_power["pending_power"].is_null());
+        assert_eq!(after_power["live"][dpapi_url]["health"], "starting");
+        assert_eq!(after_power["live"][dpapi_url]["session_dpapi"], "not-valid-dpapi");
+
+        // Сам цикл синхронизации живых комнат по-прежнему расшифровывает токен через rooms().
+        assert!(refresh_transport_with(&path, |_| unreachable!("pending_power is cleared")).is_err());
+
+        let real_live = serde_json::json!({
+            "host": "example.org", "id": "dpapi", "name": "RealSealed", "node": "me",
+            "session": "private-live-token", "health": "critical", "rows": []
+        });
+        fs::write(
+            &path,
+            serde_json::json!({
+                "power": false,
+                "rooms": [dpapi_url],
+                "live": { (dpapi_url): real_live }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        start_session(&path).unwrap();
+        let before_dpapi = read_raw(&path).unwrap()["live"][dpapi_url]["session_dpapi"].clone();
+        assert!(before_dpapi.as_str().is_some_and(|s| !s.is_empty()));
+        assert_eq!(room_name(&path).unwrap(), "RealSealed");
+        assert!(matches!(
+            apply_power(&path, true, |_| Ok(())).unwrap(),
+            PowerResult::Applied
+        ));
+        assert_eq!(
+            read_raw(&path).unwrap()["live"][dpapi_url]["session_dpapi"],
+            before_dpapi
+        );
+        assert_eq!(
+            rooms(&path).unwrap()[0].live.as_ref().unwrap().session,
+            "private-live-token"
+        );
     }
 
     #[test]
