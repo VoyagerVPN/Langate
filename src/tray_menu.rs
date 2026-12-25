@@ -71,7 +71,7 @@ pub fn run(x: i32, y: i32, light_taskbar: bool) -> Result<(), Box<dyn std::error
     let window = TrayMenu::new()?;
     slint::select_bundled_translation(&settings::language(&path)?)?;
     window.set_light_taskbar(light_taskbar);
-    let event = changed::listen()?;
+    let event = changed::listen_tray_menu()?;
     sync_preferences(&window, &path)?;
 
     let input = Rc::new(RefCell::new(None));
