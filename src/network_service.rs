@@ -1,8 +1,8 @@
 #![windows_subsystem = "windows"]
 
 mod discovery;
+mod ssh_dispatch;
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::{
     collections::BTreeMap,
     ffi::c_void,
@@ -12,7 +12,7 @@ use std::{
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
         process::CommandExt,
     },
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     ptr,
     sync::atomic::{AtomicBool, Ordering},
@@ -124,6 +124,34 @@ impl Engine {
     }
 }
 
+struct Dispatcher(Option<thread::JoinHandle<()>>);
+
+impl Dispatcher {
+    fn is_idle(&self) -> bool {
+        self.0.as_ref().is_none_or(thread::JoinHandle::is_finished)
+    }
+
+    fn spawn(&mut self, product: String, executable: PathBuf, directory: PathBuf) {
+        if let Some(previous) = self.0.take() {
+            let _ = previous.join();
+        }
+        self.0 = thread::Builder::new()
+            .spawn(move || {
+                let _ = ssh_dispatch::dispatch(&product, &executable, &directory, &STOP);
+            })
+            .ok();
+    }
+}
+
+impl Drop for Dispatcher {
+    fn drop(&mut self) {
+        STOP.store(true, Ordering::Release);
+        if let Some(handle) = self.0.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
 fn serve(handle: SERVICE_STATUS_HANDLE) -> io::Result<()> {
     report(handle, SERVICE_START_PENDING, 0)?;
     let executable = std::env::current_exe()?;
@@ -133,41 +161,14 @@ fn serve(handle: SERVICE_STATUS_HANDLE) -> io::Result<()> {
     let mut previous = BTreeMap::new();
     let mut engine: Option<Engine> = None;
     let mut next_ssh = std::time::Instant::now();
-    let mut dispatcher: Option<Child> = None;
+    let mut dispatcher = Dispatcher(None);
     report(handle, SERVICE_RUNNING, 0)?;
     while !STOP.load(Ordering::Acquire) {
         if next_ssh <= std::time::Instant::now() && RESTORE_SSH.swap(false, Ordering::AcqRel) {
             next_ssh = std::time::Instant::now() + Duration::from_secs(8);
-            if dispatcher
-                .as_mut()
-                .is_none_or(|child| child.try_wait().ok().flatten().is_some())
-            {
-                let ps = Path::new(&std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?)
-                    .join("System32/WindowsPowerShell/v1.0/powershell.exe");
-                let script = include_str!("ssh_host/dispatch.ps1")
-                    .encode_utf16()
-                    .flat_map(u16::to_le_bytes)
-                    .collect::<Vec<_>>();
-                dispatcher = Command::new(ps)
-                    .args([
-                        "-NoLogo",
-                        "-NoProfile",
-                        "-NonInteractive",
-                        "-EncodedCommand",
-                    ])
-                    .arg(STANDARD.encode(script))
-                    .env(
-                        "UPLINK_SERVICE_PRODUCT",
-                        langate::service_control::product()?,
-                    )
-                    .env("UPLINK_SERVICE_BINARY", &executable)
-                    .current_dir(directory)
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .spawn()
-                    .ok();
+            if dispatcher.is_idle() {
+                let product = langate::service_control::product()?;
+                dispatcher.spawn(product, executable.clone(), directory.to_path_buf());
             }
         }
         let desired = langate::tunnel_profile::loaded()?;
