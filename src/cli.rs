@@ -238,7 +238,7 @@ fn execute(args: &[&str]) -> io::Result<Value> {
         _ => {}
     }
     let nick = settings::nickname(&path, &peers::windows_name())?;
-    let rooms = settings::rooms(&path)?;
+    let rooms = settings::rooms_public(&path)?;
     let active = rooms.first();
     let options = settings::options(&path)?;
     let connected_room = |r: &settings::Room| {
@@ -261,7 +261,13 @@ fn execute(args: &[&str]) -> io::Result<Value> {
             };
             json!({"members":members.into_iter().map(|m|json!({"nick":m.nick,"ip":m.ip,"online":m.online,"self":m.own,"admin":active.is_some_and(|r|r.policy.admins.iter().any(|ip|ip==m.ip)),"creator":m.ip == creator,"ping_ms":m.ping_ms})).collect::<Vec<_>>()})
         }
-        ["invite"] if let Some(live) = active.and_then(|r| r.live.as_ref()) => {
+        ["invite"] if let Some(r) = active.filter(|r| r.live.is_some()) => {
+            let live = settings::rooms(&path)?
+                .into_iter()
+                .next()
+                .filter(|room| room.url == r.url)
+                .and_then(|room| room.live)
+                .ok_or_else(|| io::Error::other("The selected network has changed"))?;
             json!({"url":live.share()?})
         }
         ["invite"] if let Some(r) = active => {

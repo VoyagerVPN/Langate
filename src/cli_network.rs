@@ -53,19 +53,34 @@ pub fn join_from_stdin(path: &Path) -> io::Result<Value> {
     Ok(json!({"ok":true,"data":{"joined":true}}))
 }
 
-fn selected(path: &Path) -> io::Result<settings::Room> {
-    settings::rooms(path)?
+fn first_room(rooms: Vec<settings::Room>) -> io::Result<settings::Room> {
+    rooms
         .into_iter()
         .next()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "No selected network"))
 }
 
-fn scoped(path: &Path, key: &str) -> io::Result<settings::Room> {
-    let room = selected(path)?;
+fn verify_scope(room: settings::Room, key: &str) -> io::Result<settings::Room> {
     if room.url != key {
         return Err(io::Error::other("The selected network has changed"));
     }
     Ok(room)
+}
+
+fn selected(path: &Path) -> io::Result<settings::Room> {
+    first_room(settings::rooms(path)?)
+}
+
+fn selected_public(path: &Path) -> io::Result<settings::Room> {
+    first_room(settings::rooms_public(path)?)
+}
+
+fn scoped(path: &Path, key: &str) -> io::Result<settings::Room> {
+    verify_scope(selected(path)?, key)
+}
+
+fn scoped_public(path: &Path, key: &str) -> io::Result<settings::Room> {
+    verify_scope(selected_public(path)?, key)
 }
 
 fn matches(path: &Path, name: &str) -> io::Result<Value> {
@@ -78,7 +93,7 @@ fn matches(path: &Path, name: &str) -> io::Result<Value> {
     }
     let own = settings::nickname(path, &peers::windows_name())?;
     let mut found = Vec::new();
-    for (index, room) in settings::rooms(path)?.iter().enumerate() {
+    for (index, room) in settings::rooms_public(path)?.iter().enumerate() {
         for peer in room.participants(&own) {
             if peer.nick.to_lowercase() != query
                 || room.policy.removed.iter().any(|ip| ip == peer.ip)
@@ -122,7 +137,7 @@ pub fn execute(path: &Path, args: &[&str]) -> io::Result<Value> {
             json!({"room":key,"member":node,"removed":true})
         }
         ["network", "info", key] => {
-            let room = scoped(path, key)?;
+            let room = scoped_public(path, key)?;
             json!({"room":room.url,"name":room.name,"can_manage":room.manages(),
                 "server_revision":room.live.as_ref().and_then(|l| l.server_revision),
                 "links_enabled":!room.policy.link_disabled,"qr_enabled":room.policy.qr})
@@ -174,7 +189,7 @@ pub fn execute(path: &Path, args: &[&str]) -> io::Result<Value> {
             json!({"room":key,"member":node,"role":role})
         }
         ["network", "rename", key, name] => {
-            scoped(path, key)?;
+            scoped_public(path, key)?;
             settings::rename_selected(path, Some(key), name)?;
             changed::notify()?;
             json!({"room":key,"name":name.trim()})
@@ -183,7 +198,7 @@ pub fn execute(path: &Path, args: &[&str]) -> io::Result<Value> {
             serde_json::to_value(ssh_requests::member_status(path, key, node)?)?
         }
         ["ssh", "requests"] => {
-            let room = selected(path)?;
+            let room = selected_public(path)?;
             let live = room
                 .live
                 .ok_or_else(|| io::Error::other("A live network is required"))?;
@@ -198,7 +213,7 @@ pub fn execute(path: &Path, args: &[&str]) -> io::Result<Value> {
             key,
             id,
         ] => {
-            let room = scoped(path, key)?;
+            let room = scoped_public(path, key)?;
             let live = room
                 .live
                 .as_ref()
