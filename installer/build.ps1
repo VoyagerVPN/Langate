@@ -36,7 +36,7 @@ try {
     $engine=& (Join-Path $PSScriptRoot 'engine.ps1') -Cache (Join-Path $repo '.cache/easytier-271')
     $openssh=& (Join-Path $PSScriptRoot 'openssh.ps1') -Cache (Join-Path $repo '.cache/openssh-peer-lab')
     $inputs=@("$bin/langate.exe","$bin/langate-window.exe","$bin/langatectl.exe","$bin/langatectl-launcher.exe","$bin/langate-network-service.exe",
-        "$engine/langate-engine.exe","$engine/wintun.dll","$engine/Packet.dll","$engine/WinDivert64.sys","$engine/WinDivert.dll","$engine/WinDivert-LICENSE.txt",
+        "$engine/langate-engine.exe","$engine/wintun.dll","$engine/WinDivert64.sys","$engine/WinDivert.dll","$engine/WinDivert-LICENSE.txt",
         'installer/client-location.ps1','installer/manage-service.ps1','installer/cleanup-user.ps1','installer/run-elevated.ps1','installer/EasyTier-LICENSE.txt','assets/fonts/Inter-LICENSE.txt','installer/langate.nsi')
     $inputs += Get-ChildItem -LiteralPath $openssh -File | Sort-Object Name | Select-Object -ExpandProperty FullName
     $hashes=($inputs | ForEach-Object {(Get-FileHash -LiteralPath $_).Hash}) -join ''

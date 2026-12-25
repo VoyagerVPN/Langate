@@ -18,7 +18,6 @@ $dest = Join-Path $Cache 'package-input'
 $bin=Join-Path $dest 'easytier-windows-x86_64'
 . (Join-Path $PSScriptRoot 'package-files.ps1')
 Copy-ArchiveFiles $archive @{
-    'easytier-windows-x86_64/Packet.dll'='Packet.dll'
     'easytier-windows-x86_64/wintun.dll'='wintun.dll'
     'easytier-windows-x86_64/WinDivert64.sys'='WinDivert64.sys'
 } $bin

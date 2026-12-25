@@ -38,6 +38,9 @@ debug = 0
 [profile.perf]
 inherits = "release"
 debug = false
+lto = "thin"
+codegen-units = 1
+panic = "abort"
 
 [dependencies.slint]
 version = "1"

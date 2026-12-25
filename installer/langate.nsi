@@ -8,7 +8,7 @@ Name "Langate"
 OutFile "${OUTPUT}"
 Icon "..\assets\icon\langate.ico"
 UninstallIcon "..\assets\icon\langate.ico"
-SetCompressor /FINAL lzma
+SetCompressor /SOLID /FINAL lzma
 SetCompressorDictSize 16
 AutoCloseWindow true
 ShowInstDetails nevershow
@@ -399,7 +399,6 @@ Section
     File "${BIN}\langate-network-service.exe"
     File "${ENGINE}\langate-engine.exe"
     File "${ENGINE}\wintun.dll"
-    File "${ENGINE}\Packet.dll"
     File "${ENGINE}\WinDivert64.sys"
     File "${ENGINE}\WinDivert.dll"
     File "${ENGINE}\WinDivert-LICENSE.txt"
