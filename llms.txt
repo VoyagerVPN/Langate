@@ -6,7 +6,7 @@
 
 - **Repository**: https://github.com/VoyagerVPN/Langate (renamed from `VoyagerVPN/Uplink`)
 - **License**: GPL-3.0
-- **Current release**: `v0.3.15` (bundled server revision `9`)
+- **Current release**: `v0.3.16` (bundled server revision `9`)
 - **Client platform**: Windows x64 (Rust + Slint UI, includes EasyTier engine and Wintun)
 - **Server platform**: Self-hosted Linux VPS (`x86_64` or `aarch64`, `systemd`, root or passwordless `sudo` SSH access) running a single static Rust binary (`langate-server`) with embedded EasyTier `2.7.2` and zero runtime dependencies (no Python, nginx, or certbot)
 - **Networking**: One Windows adapter connects to multiple networks simultaneously across different servers; each network uses a separate private `/24` subnet
@@ -23,7 +23,7 @@
 ## Limitations and Non-Goals
 
 - **Windows x64 client only**: There is no macOS or Linux desktop client.
-- **Native file delivery**: Planned for `0.4.0` and not available in `0.3.15`. Agents can still resolve a peer's nickname and virtual IP for an existing file-sharing app.
+- **Native file delivery**: Planned for `0.4.0` and not available in `0.3.16`. Agents can still resolve a peer's nickname and virtual IP for an existing file-sharing app.
 - **Human-gated UI actions**: Incoming SSH approvals (`langatectl ssh review`) and network ownership transfers (`langatectl owner transfer`) open the Langate UI and return `user_action_required`; agents must not operate those dialogs for the user.
 
 ## AI Agent & CLI Reference (`langatectl`)
