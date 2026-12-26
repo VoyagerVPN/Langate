@@ -26,8 +26,25 @@ if [ "$(cat /proc/1/comm 2>/dev/null || true)" != "systemd" ]; then
     fail "The VPS requires systemd"
 fi
 
-work=$(mktemp -d /run/langate-boot.XXXXXX) || fail "Could not create temporary directory in /run"
-chmod 0700 "$work"
+work=""
+for base in /var/tmp /tmp /var/cache /var/lib /run; do
+    if [ -d "$base" ] && [ -w "$base" ]; then
+        cand=$(mktemp -d "$base/langate-boot.XXXXXX" 2>/dev/null) || continue
+        chmod 0700 "$cand" 2>/dev/null || { rm -rf "$cand"; continue; }
+        probe="$cand/.exec-probe"
+        printf '#!/bin/sh\nexit 0\n' > "$probe" 2>/dev/null || { rm -rf "$cand"; continue; }
+        chmod 0700 "$probe" 2>/dev/null || { rm -rf "$cand"; continue; }
+        if "$probe" >/dev/null 2>&1; then
+            rm -f "$probe"
+            work="$cand"
+            break
+        fi
+        rm -rf "$cand"
+    fi
+done
+if [ -z "$work" ]; then
+    fail "Could not create an executable temporary directory on the VPS"
+fi
 cleanup() {
     rm -rf "$work"
 }
@@ -44,8 +61,8 @@ case "$op" in
 esac
 
 req_file="$work/request.json"
-printf '%s\n' "$req_json" > "$req_file"
-chmod 0600 "$req_file"
+printf '%s\n' "$req_json" > "$req_file" || fail "Could not write setup request on the VPS"
+chmod 0600 "$req_file" || fail "Could not secure setup request on the VPS"
 
 staged="$work/langate-server"
 
@@ -60,9 +77,11 @@ if [ "$expected_sha" != "-" ]; then
     for existing_bin in /opt/langate/bin/langate-server /opt/uplink/bin/langate-server; do
         if [ -f "$existing_bin" ] && [ ! -L "$existing_bin" ]; then
             if [ "$(sha256_of "$existing_bin" 2>/dev/null || true)" = "$expected_sha" ]; then
-                cp -p "$existing_bin" "$staged"
-                have_binary=1
-                break
+                if cp -p "$existing_bin" "$staged" 2>/dev/null; then
+                    have_binary=1
+                    break
+                fi
+                rm -f "$staged"
             fi
         fi
     done
@@ -115,7 +134,18 @@ if [ "$have_binary" = "0" ]; then
     fi
 fi
 
-chmod 0755 "$staged"
+chmod 0755 "$staged" || fail "Could not mark server binary executable"
 
 # Hand off to the native static Rust binary (runs with our SSH stdin/stdout intact).
+set +e
 "$staged" "$op" "$req_file"
+rc=$?
+set -e
+if [ "$rc" -eq 126 ]; then
+    fail "VPS blocked execution of the server binary (noexec filesystem)"
+elif [ "$rc" -eq 127 ]; then
+    fail "Could not execute the server binary on this VPS"
+elif [ "$rc" -ge 128 ]; then
+    fail "Server setup process was terminated by signal $((rc - 128))"
+fi
+exit "$rc"

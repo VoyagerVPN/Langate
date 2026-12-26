@@ -267,7 +267,7 @@ fn connection(c: &Creation, pin: &Path) -> io::Result<Child> {
     let encoded = STANDARD.encode(script);
     let prefix = if c.user == "root" { "" } else { "sudo -n " };
     let remote = format!(
-        "{prefix}sh -c 't=$(mktemp /run/langate-boot.XXXXXX) && trap \"rm -f \\\"$t\\\"\" EXIT && printf \"%s\" \"{encoded}\" | base64 -d > \"$t\" && sh \"$t\"'"
+        "{prefix}sh -c 't=$(mktemp /run/langate-boot.XXXXXX 2>/dev/null || mktemp /tmp/langate-boot.XXXXXX) && trap \"rm -f \\\"$t\\\"\" EXIT && printf \"%s\" \"{encoded}\" | base64 -d > \"$t\" && sh \"$t\"'"
     );
     cmd.args(["-p", &c.port.to_string(), "-l", &c.user, &c.ip, &remote])
         .stdin(Stdio::piped())
@@ -818,5 +818,21 @@ mod tests {
         let mut restored = Vec::new();
         std::io::Read::read_to_end(&mut dec, &mut restored).unwrap();
         assert_eq!(restored, payload);
+    }
+
+    #[test]
+    fn bootstrap_script_probes_executable_temp_dir_and_reports_exec_failures() {
+        let script = include_str!("../server/bootstrap.sh");
+        assert!(script.contains("for base in /var/tmp /tmp /var/cache /var/lib /run; do"));
+        assert!(script.contains(".exec-probe"));
+        assert!(script.contains("Could not create an executable temporary directory on the VPS"));
+        assert!(script.contains("if [ \"$rc\" -eq 126 ]; then"));
+        assert!(script.contains("elif [ \"$rc\" -ge 128 ]; then"));
+        let encoded = STANDARD.encode(script.replace("\r\n", "\n"));
+        assert!(
+            encoded.len() < 16_000,
+            "encoded bootstrap.sh grew unexpectedly large for Windows CreateProcess command line: {} bytes",
+            encoded.len()
+        );
     }
 }

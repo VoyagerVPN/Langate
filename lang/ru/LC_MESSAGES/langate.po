@@ -1394,3 +1394,16 @@ msgctxt "native"
 msgid "Unrelated nginx sites are configured on ports 80/443; migration stopped safely before making changes"
 msgstr "На портах 80/443 настроены сторонние сайты nginx; обновление безопасно остановлено без изменений."
 
+msgctxt "native"
+msgid "Could not create an executable temporary directory on the VPS"
+msgstr "На VPS не удалось найти временную папку с правом запуска программ."
+
+msgctxt "native"
+msgid "VPS blocked execution of the server binary (noexec filesystem)"
+msgstr "VPS заблокировал запуск серверного файла (файловая система с запретом исполнения)."
+
+msgctxt "native"
+msgid "Could not execute the server binary on this VPS"
+msgstr "Не удалось запустить серверный файл на этом VPS."
+
+
